@@ -1,11 +1,11 @@
-const CACHE_NAME = "ipe3-alma-shell-v26";
+const CACHE_NAME = "ipe3-alma-shell-v27";
 const LEGACY_CACHE_NAME = "ipe3-v3.0.0";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./login.html",
-  "./styles.css?v=26",
-  "./app.js?v=26",
+  "./styles.css?v=27",
+  "./app.js?v=27",
   "./manifest.webmanifest",
   "./assets/alma-icon.svg",
   "./assets/alma-192.png",
@@ -41,7 +41,8 @@ self.addEventListener("fetch", (event) => {
   if (!SHELL_URLS.has(event.request.url)) return;
   event.respondWith((async () => {
     try {
-      const response = await fetch(event.request);
+      const request = new Request(event.request, { cache: "no-cache" });
+      const response = await fetch(request);
       if (response.ok) {
         const cache = await caches.open(CACHE_NAME);
         await cache.put(event.request, response.clone());
