@@ -1,399 +1,189 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>IPE3 Engineering - Sistema Industrial</title>
-    
-    <!-- PWA -->
-    <link rel="manifest" href="manifest.json">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="IPE3">
-    <link rel="apple-touch-icon" href="icons/icon-192x192.png">
-    
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
-    
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body {
-            font-family: 'Inter', sans-serif;
-            background: #051424;
-            min-height: 100vh;
-            overflow: hidden;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        .bg-animation {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            z-index: 0;
-            overflow: hidden;
-        }
-        .bg-animation .circle {
-            position: absolute;
-            border-radius: 50%;
-            background: radial-gradient(circle, rgba(0, 229, 255, 0.1) 0%, transparent 70%);
-            animation: floatCircle 20s infinite ease-in-out;
-        }
-        .bg-animation .circle:nth-child(1) {
-            width: 600px;
-            height: 600px;
-            top: -200px;
-            right: -200px;
-            animation-delay: 0s;
-        }
-        .bg-animation .circle:nth-child(2) {
-            width: 400px;
-            height: 400px;
-            bottom: -100px;
-            left: -100px;
-            animation-delay: -5s;
-            background: radial-gradient(circle, rgba(0, 229, 255, 0.05) 0%, transparent 70%);
-        }
-        .bg-animation .circle:nth-child(3) {
-            width: 300px;
-            height: 300px;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            animation-delay: -10s;
-            background: radial-gradient(circle, rgba(0, 229, 255, 0.08) 0%, transparent 70%);
-        }
-        @keyframes floatCircle {
-            0%, 100% { transform: translate(0, 0) scale(1); }
-            25% { transform: translate(50px, -50px) scale(1.1); }
-            50% { transform: translate(-30px, 30px) scale(0.9); }
-            75% { transform: translate(40px, 40px) scale(1.05); }
-        }
-        .particles {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            z-index: 1;
-            pointer-events: none;
-        }
-        .particle {
-            position: absolute;
-            width: 2px;
-            height: 2px;
-            background: rgba(0, 229, 255, 0.6);
-            border-radius: 50%;
-            animation: particleFloat 15s infinite linear;
-        }
-        @keyframes particleFloat {
-            0% { transform: translateY(100vh) scale(0); opacity: 0; }
-            10% { opacity: 1; }
-            90% { opacity: 1; }
-            100% { transform: translateY(-10vh) scale(1); opacity: 0; }
-        }
-        .hero-container {
-            position: relative;
-            z-index: 2;
-            text-align: center;
-            padding: 20px;
-            animation: fadeInUp 1.5s ease-out;
-        }
-        @keyframes fadeInUp {
-            from { opacity: 0; transform: translateY(30px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-        .logo-wrapper {
-            display: inline-block;
-            position: relative;
-            margin-bottom: 30px;
-        }
-        .logo-icon {
-            font-size: 80px;
-            color: #00e5ff;
-            animation: pulse 2s infinite;
-            filter: drop-shadow(0 0 30px rgba(0, 229, 255, 0.3));
-        }
-        @keyframes pulse {
-            0%, 100% { transform: scale(1); filter: drop-shadow(0 0 30px rgba(0, 229, 255, 0.3)); }
-            50% { transform: scale(1.05); filter: drop-shadow(0 0 60px rgba(0, 229, 255, 0.6)); }
-        }
-        .logo-ring {
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            width: 120px;
-            height: 120px;
-            border: 2px solid rgba(0, 229, 255, 0.2);
-            border-radius: 50%;
-            animation: spin 10s linear infinite;
-        }
-        .logo-ring::before {
-            content: '';
-            position: absolute;
-            top: -2px;
-            left: 50%;
-            transform: translateX(-50%);
-            width: 10px;
-            height: 10px;
-            background: #00e5ff;
-            border-radius: 50%;
-            box-shadow: 0 0 20px rgba(0, 229, 255, 0.8);
-        }
-        @keyframes spin {
-            from { transform: translate(-50%, -50%) rotate(0deg); }
-            to { transform: translate(-50%, -50%) rotate(360deg); }
-        }
-        .title {
-            font-size: clamp(2.5rem, 8vw, 5rem);
-            font-weight: 900;
-            background: linear-gradient(135deg, #00e5ff 0%, #00daf3 50%, #c3f5ff 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
-            margin-bottom: 10px;
-            letter-spacing: -2px;
-        }
-        .subtitle {
-            font-size: clamp(1rem, 2vw, 1.5rem);
-            color: rgba(180, 200, 220, 0.8);
-            font-weight: 400;
-            margin-bottom: 40px;
-            letter-spacing: 4px;
-        }
-        .subtitle span { color: #00e5ff; font-weight: 600; }
-        .typing-container {
-            display: inline-block;
-            margin-bottom: 40px;
-        }
-        .typing-text {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: clamp(0.9rem, 1.5vw, 1.2rem);
-            color: rgba(180, 200, 220, 0.6);
-            border-right: 2px solid #00e5ff;
-            padding-right: 10px;
-            animation: blink 0.8s step-end infinite;
-            white-space: nowrap;
-            overflow: hidden;
-        }
-        @keyframes blink {
-            0%, 100% { border-color: #00e5ff; }
-            50% { border-color: transparent; }
-        }
-        .version-badge {
-            position: fixed;
-            bottom: 30px;
-            right: 30px;
-            z-index: 10;
-            background: rgba(0, 229, 255, 0.1);
-            border: 1px solid rgba(0, 229, 255, 0.2);
-            padding: 8px 16px;
-            border-radius: 20px;
-            font-size: 0.7rem;
-            color: rgba(180, 200, 220, 0.5);
-            font-family: 'JetBrains Mono', monospace;
-            backdrop-filter: blur(10px);
-        }
-        .status-indicator {
-            position: fixed;
-            top: 30px;
-            right: 30px;
-            z-index: 10;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            background: rgba(0, 229, 255, 0.05);
-            padding: 8px 16px;
-            border-radius: 20px;
-            border: 1px solid rgba(0, 229, 255, 0.1);
-            backdrop-filter: blur(10px);
-        }
-        .status-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background: #00e5ff;
-            animation: dotPulse 2s infinite;
-        }
-        @keyframes dotPulse {
-            0%, 100% { opacity: 1; transform: scale(1); }
-            50% { opacity: 0.3; transform: scale(0.8); }
-        }
-        .status-text {
-            font-size: 0.7rem;
-            color: rgba(180, 200, 220, 0.6);
-            font-family: 'JetBrains Mono', monospace;
-        }
-        .redirect-bar {
-            position: fixed;
-            bottom: 0;
-            left: 0;
-            height: 3px;
-            background: linear-gradient(90deg, #00e5ff, #00daf3);
-            z-index: 100;
-            animation: loadingBar 5s ease-in-out forwards;
-            box-shadow: 0 0 20px rgba(0, 229, 255, 0.5);
-        }
-        @keyframes loadingBar {
-            0% { width: 0%; }
-            20% { width: 15%; }
-            40% { width: 35%; }
-            60% { width: 55%; }
-            80% { width: 80%; }
-            95% { width: 95%; }
-            100% { width: 100%; }
-        }
-        .redirect-text {
-            position: fixed;
-            bottom: 20px;
-            left: 50%;
-            transform: translateX(-50%);
-            z-index: 10;
-            color: rgba(180, 200, 220, 0.2);
-            font-size: 0.7rem;
-            font-family: 'JetBrains Mono', monospace;
-            letter-spacing: 2px;
-            animation: pulseText 2s infinite;
-        }
-        @keyframes pulseText {
-            0%, 100% { opacity: 0.2; }
-            50% { opacity: 0.6; }
-        }
-        @media (max-width: 640px) {
-            .logo-icon { font-size: 60px; }
-            .logo-ring { width: 100px; height: 100px; }
-            .status-indicator { top: 15px; right: 15px; padding: 6px 12px; }
-            .version-badge { bottom: 15px; right: 15px; font-size: 0.6rem; padding: 6px 12px; }
-        }
-        ::-webkit-scrollbar { width: 4px; }
-        ::-webkit-scrollbar-track { background: #051424; }
-        ::-webkit-scrollbar-thumb { background: #00e5ff; border-radius: 10px; }
-    </style>
-</head>
-<body>
-
-    <div class="bg-animation">
-        <div class="circle"></div>
-        <div class="circle"></div>
-        <div class="circle"></div>
-    </div>
-
-    <div class="particles" id="particles"></div>
-
-    <div class="status-indicator">
-        <div class="status-dot"></div>
-        <span class="status-text">SISTEMA OPERATIVO</span>
-    </div>
-
-    <div class="version-badge">v3.0.0 · INDUSTRIAL</div>
-
-    <div class="redirect-bar"></div>
-    <div class="redirect-text">⏳ CARGANDO SISTEMA...</div>
-
-    <div class="hero-container">
-        <div class="logo-wrapper">
-            <div class="logo-ring"></div>
-            <span class="material-symbols-outlined logo-icon">precision_manufacturing</span>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#081015">
+    <meta name="description" content="Panel de gestión operativa de IPE3 Engineering.">
+    <title>ALMA AI | Gestión IPE3</title>
+    <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
+    <link rel="preconnect" href="https://script.google.com" crossorigin>
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="icon" href="./assets/alma-icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="./styles.css?v=23">
+  </head>
+  <body>
+    <main class="auth-gate" id="auth-gate">
+      <section class="auth-card" aria-labelledby="auth-title">
+        <a class="brand auth-brand" href="./" aria-label="ALMA AI, inicio">
+          <span class="brand-mark" aria-hidden="true">A</span>
+          <span class="brand-copy"><strong>ALMA <span>AI</span></strong><small>IPE3 Engineering</small></span>
+        </a>
+        <p class="eyebrow">ACCESO ADMINISTRATIVO</p>
+        <h1 id="auth-title">Ingresa a ALMA AI</h1>
+        <p class="auth-description">Ingresa con tu correo autorizado por IPE3.</p>
+        <div class="privacy-banner auth-config-note" id="auth-config-note">
+          El acceso no está disponible. Revisa la configuración de Firebase y Apps Script.
         </div>
-        <h1 class="title">IPE3 Engineering</h1>
-        <p class="subtitle">SISTEMA DE GESTIÓN <span>INDUSTRIAL</span></p>
-        <div class="typing-container">
-            <div class="typing-text" id="typingText"></div>
+        <form class="auth-form" id="login-form">
+          <label for="login-email">Correo electrónico</label>
+          <input id="login-email" name="email" type="email" autocomplete="username" required>
+          <label for="login-password">Contraseña</label>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+          <button class="button button-primary" id="login-button" type="submit" disabled>Ingresar</button>
+        </form>
+        <button class="button button-quiet signup-button" id="signup-button" type="button" disabled>Crear cuenta</button>
+        <button class="button button-quiet google-login" id="google-login" type="button" disabled>Continuar con Google</button>
+        <button class="text-button auth-sign-out" id="resend-verification" type="button" hidden>Reenviar correo de verificación</button>
+        <button class="text-button auth-sign-out" id="gate-sign-out" type="button" hidden>Cerrar sesión</button>
+        <p class="auth-status" id="auth-status" role="status" aria-live="polite"></p>
+      </section>
+    </main>
+
+    <div class="app-shell" id="app-shell" hidden>
+      <aside class="sidebar" id="sidebar">
+        <a class="brand" href="./" aria-label="ALMA AI, inicio">
+          <span class="brand-mark" aria-hidden="true">A</span>
+          <span class="brand-copy"><strong>ALMA <span>AI</span></strong><small>IPE3 Engineering</small></span>
+        </a>
+
+        <p class="nav-label">GESTIÓN</p>
+        <nav class="main-nav" aria-label="Navegación principal">
+          <button class="nav-item is-active" data-view="dashboard" type="button"><span class="nav-icon">⌂</span> Resumen</button>
+          <button class="nav-item" data-view="calendar" type="button"><span class="nav-icon">▦</span> Calendario</button>
+          <button class="nav-item" data-view="clients" type="button"><span class="nav-icon">◉</span> Clientes</button>
+          <button class="nav-item" data-view="quotes" type="button"><span class="nav-icon">▤</span> Cotizaciones</button>
+          <button class="nav-item" data-view="projects" type="button"><span class="nav-icon">▦</span> Proyectos</button>
+          <button class="nav-item" data-view="tasks" type="button"><span class="nav-icon">✓</span> Actividades</button>
+          <button class="nav-item" data-view="expenses" type="button"><span class="nav-icon">$</span> Gastos</button>
+          <button class="nav-item" data-view="equipment" type="button"><span class="nav-icon">⌘</span> Equipos</button>
+          <button class="nav-item" data-view="products" type="button"><span class="nav-icon">▣</span> Productos</button>
+          <button class="nav-item" data-view="documents" type="button"><span class="nav-icon">▣</span> Documentos</button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <span class="status-dot"></span>
+          <span><strong>Sesión autorizada</strong><small>Datos compartidos en Google Sheets</small></span>
         </div>
-        <p style="margin-top: 40px; font-size: 0.8rem; color: rgba(180,200,220,0.3); font-family: 'JetBrains Mono', monospace;">
-            ⚙️ MONITOREO EN TIEMPO REAL · 4.2K SENSORES · IA PREDICTIVA
-        </p>
+      </aside>
+
+      <div class="main-column">
+        <header class="topbar">
+          <button class="icon-button menu-button" id="menu-button" type="button" aria-label="Abrir menú" aria-expanded="false">☰</button>
+          <div class="breadcrumb"><span>IPE3</span><span class="breadcrumb-separator">/</span><strong id="current-section">Resumen</strong></div>
+          <div class="topbar-actions">
+            <button class="button button-quiet" id="import-button" type="button">Importar respaldo</button>
+            <button class="button button-quiet" id="export-button" type="button">Exportar respaldo</button>
+            <button class="button button-primary" id="add-button" type="button"><span aria-hidden="true">+</span> Nuevo registro</button>
+            <button class="profile-button" id="profile-button" type="button" aria-haspopup="dialog" aria-label="Personalizar perfil">
+              <span class="profile-avatar" id="profile-avatar" aria-hidden="true">A</span>
+              <span class="profile-copy"><strong id="profile-name">Mi perfil</strong><small id="profile-email"></small></span>
+            </button>
+            <button class="button button-quiet" id="sign-out" type="button">Salir</button>
+            <input id="import-file" type="file" accept="application/json,.json" hidden>
+          </div>
+        </header>
+
+        <main class="content" id="content" tabindex="-1"></main>
+
+        <footer class="app-footer">
+          <span>ALMA AI · IPE3 Engineering</span>
+          <span class="privacy-note">Gestión compartida en Google Sheets · Documentos locales en solo lectura</span>
+        </footer>
+      </div>
     </div>
 
-    <script>
-        function createParticles() {
-            const container = document.getElementById('particles');
-            const count = 50;
-            for (let i = 0; i < count; i++) {
-                const particle = document.createElement('div');
-                particle.className = 'particle';
-                particle.style.left = Math.random() * 100 + '%';
-                particle.style.animationDuration = (Math.random() * 20 + 10) + 's';
-                particle.style.animationDelay = (Math.random() * 10) + 's';
-                particle.style.width = (Math.random() * 3 + 1) + 'px';
-                particle.style.height = particle.style.width;
-                particle.style.opacity = Math.random() * 0.5 + 0.2;
-                container.appendChild(particle);
-            }
-        }
-        createParticles();
+    <div class="overlay" id="modal-overlay" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-heading">
+          <div><p class="eyebrow">IPE3 · GESTIÓN</p><h2 id="modal-title">Nuevo registro</h2></div>
+          <button class="icon-button" id="close-modal" type="button" aria-label="Cerrar">×</button>
+        </div>
+        <form id="record-form">
+          <div class="form-grid" id="form-fields"></div>
+          <div class="modal-actions">
+            <button class="button button-quiet" id="cancel-modal" type="button">Cancelar</button>
+            <button class="button button-primary" type="submit">Guardar registro</button>
+          </div>
+        </form>
+      </section>
+    </div>
 
-        const texts = [
-            'MONITOREO EN TIEMPO REAL',
-            '4.200+ SENSORES CONECTADOS',
-            'IA PREDICTIVA ACTIVADA',
-            'MANTENIMIENTO AUTOMATIZADO',
-            'SEGURIDAD INDUSTRIAL 24/7'
-        ];
+    <div class="overlay" id="profile-overlay" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="profile-title">
+        <div class="modal-heading">
+          <div><p class="eyebrow">CUENTA GOOGLE</p><h2 id="profile-title">Personalizar perfil</h2></div>
+          <button class="icon-button" id="close-profile" type="button" aria-label="Cerrar">×</button>
+        </div>
+        <form id="profile-form">
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="profile-display-name">Nombre para mostrar</label>
+              <input class="field-control" id="profile-display-name" name="displayName" maxlength="80" required>
+            </div>
+            <div class="form-field">
+              <label for="profile-photo-url">Foto de perfil (enlace https, opcional)</label>
+              <input class="field-control" id="profile-photo-url" name="photoURL" type="url" placeholder="https://...">
+            </div>
+            <p class="profile-email-note" id="profile-email-note"></p>
+          </div>
+          <div class="modal-actions">
+            <button class="button button-quiet" id="cancel-profile" type="button">Cancelar</button>
+            <button class="button button-primary" type="submit">Guardar perfil</button>
+          </div>
+        </form>
+      </section>
+    </div>
 
-        let textIndex = 0, charIndex = 0, isDeleting = false;
-        const typingElement = document.getElementById('typingText');
+    <div class="overlay" id="calendar-event-overlay" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="calendar-event-title">
+        <div class="modal-heading">
+          <div><p class="eyebrow">GOOGLE CALENDAR · IPE3</p><h2 id="calendar-event-title">Nueva cita</h2></div>
+          <button class="icon-button" id="close-calendar-event" type="button" aria-label="Cerrar">×</button>
+        </div>
+        <form id="calendar-event-form">
+          <div class="form-grid">
+            <div class="form-field full-width">
+              <label for="calendar-event-name">Título</label>
+              <input class="field-control" id="calendar-event-name" name="title" maxlength="200" required>
+            </div>
+            <div class="form-field">
+              <label for="calendar-event-client">Cliente</label>
+              <select class="field-control" id="calendar-event-client" name="client"><option value="">Sin cliente</option></select>
+            </div>
+            <div class="form-field">
+              <label for="calendar-event-date">Fecha</label>
+              <input class="field-control" id="calendar-event-date" name="date" type="date" required>
+            </div>
+            <div class="form-field">
+              <label for="calendar-event-start">Hora de inicio</label>
+              <input class="field-control" id="calendar-event-start" name="startTime" type="time" required>
+            </div>
+            <div class="form-field">
+              <label for="calendar-event-end">Hora de fin</label>
+              <input class="field-control" id="calendar-event-end" name="endTime" type="time" required>
+            </div>
+            <div class="form-field full-width">
+              <label for="calendar-event-location">Lugar</label>
+              <input class="field-control" id="calendar-event-location" name="location" maxlength="500">
+            </div>
+            <div class="form-field full-width">
+              <label for="calendar-event-description">Detalles</label>
+              <textarea class="field-control" id="calendar-event-description" name="description" rows="3" maxlength="5000"></textarea>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button class="button button-quiet danger" id="delete-calendar-event" type="button" hidden>Eliminar cita</button>
+            <button class="button button-quiet" id="cancel-calendar-event" type="button">Cancelar</button>
+            <button class="button button-primary" type="submit">Guardar en Google Calendar</button>
+          </div>
+        </form>
+      </section>
+    </div>
 
-        function typeEffect() {
-            const currentText = texts[textIndex];
-            if (isDeleting) {
-                typingElement.textContent = currentText.substring(0, charIndex - 1);
-                charIndex--;
-            } else {
-                typingElement.textContent = currentText.substring(0, charIndex + 1);
-                charIndex++;
-            }
-            let speed = isDeleting ? 50 : 100;
-            if (!isDeleting && charIndex === currentText.length) {
-                speed = 2000;
-                isDeleting = true;
-            } else if (isDeleting && charIndex === 0) {
-                isDeleting = false;
-                textIndex = (textIndex + 1) % texts.length;
-                speed = 500;
-            }
-            setTimeout(typeEffect, speed);
-        }
-        setTimeout(typeEffect, 1000);
-
-        document.addEventListener('mousemove', (e) => {
-            const circles = document.querySelectorAll('.bg-animation .circle');
-            const x = (e.clientX / window.innerWidth - 0.5) * 20;
-            const y = (e.clientY / window.innerHeight - 0.5) * 20;
-            circles.forEach((circle, index) => {
-                const factor = (index + 1) * 0.5;
-                circle.style.transform = `translate(${x * factor}px, ${y * factor}px)`;
-            });
-        });
-
-        const hero = document.querySelector('.hero-container');
-        hero.style.opacity = '0';
-        hero.style.transform = 'translateY(30px)';
-        setTimeout(() => {
-            hero.style.transition = 'all 1s ease-out';
-            hero.style.opacity = '1';
-            hero.style.transform = 'translateY(0)';
-        }, 100);
-
-        setTimeout(() => {
-            window.location.href = 'login.html';
-        }, 5000);
-
-        console.log('🚀 IPE3 Engineering - Sistema Industrial v3.0');
-
-        // REGISTRO DEL SERVICE WORKER (RUTA RELATIVA)
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('sw.js')
-                    .then(reg => console.log('✅ Service Worker registrado correctamente'))
-                    .catch(err => console.error('❌ SW Error:', err));
-            });
-        }
-    </script>
-
-</body>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="./config.js"></script>
+    <script src="./app.js?v=23" defer></script>
+  </body>
 </html>

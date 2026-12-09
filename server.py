@@ -1,0 +1,567 @@
+import json
+import mimetypes
+import os
+import re
+import shutil
+import subprocess
+import unicodedata
+import xml.etree.ElementTree as ET
+import zipfile
+from datetime import date, timedelta
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path, PurePosixPath
+from urllib.parse import parse_qs, quote, urlsplit
+
+
+APP_ROOT = Path(__file__).resolve().parent
+COMPANY_ROOT = Path(os.environ["ALMA_COMPANY_ROOT"]).expanduser().resolve() if os.environ.get("ALMA_COMPANY_ROOT") else None
+DISTRIBUTOR_PRICE_ROOT = Path.home() / "Descargas" / "Tecnoglobal Importadora Quito - Guayaquil" / "PRECIOS DISTRIBUIDORES"
+PRODUCT_CATALOG_FILE = APP_ROOT / "data" / "tecnoglobal-products.json"
+ALLOWED_EXTENSIONS = {
+    ".doc", ".docx", ".gif", ".jpeg", ".jpg", ".mp4", ".pdf", ".png",
+    ".ppt", ".pptx", ".webp", ".xls", ".xlsm", ".xlsx",
+}
+INLINE_EXTENSIONS = {".gif", ".jpeg", ".jpg", ".mp4", ".pdf", ".png", ".webp"}
+PROFORMA_TERMS = ("proforma", "cotizacion", "presupuesto")
+EMAIL_PATTERN = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.IGNORECASE)
+PHONE_PATTERN = re.compile(
+    r"(?<!\d)(?:\+?593[\s().-]*)?(?:0?9(?:[\s().-]*\d){8}|0?[2-7](?:[\s().-]*\d){7})(?!\d)"
+)
+CONTACT_LABEL_PATTERN = re.compile(
+    r"(?:tel[eé]fono|telf\.?|celular|m[oó]vil|email|e-mail|correo)",
+    re.IGNORECASE,
+)
+DATE_LABEL_PATTERN = re.compile(
+    r"\bfecha\b(?!\s+(?:vencimiento|validez|caducidad|l[ií]mite|pago|entrega|expiraci[oó]n))"
+    r"(?!\s+de\s+(?!emisi[oó]n|env[ií]o|proforma|cotizaci[oó]n))"
+    r"(?:\s+de\s+(?:emisi[oó]n|env[ií]o|proforma|cotizaci[oó]n))?"
+    r"|\b(?:emisi[oó]n|env[ií]o)\b",
+    re.IGNORECASE,
+)
+DATE_VALUE_PATTERN = re.compile(
+    r"(?<!\d)(?P<year_first>\d{4})[./-](?P<month_first>\d{1,2})[./-](?P<day_first>\d{1,2})(?!\d)"
+    r"|(?<!\d)(?P<day>\d{1,2})[./-](?P<month>\d{1,2})[./-](?P<year>\d{2,4})(?!\d)"
+    r"|(?<!\d)(?P<text_day>\d{1,2})\s+de\s+(?P<text_month>enero|febrero|marzo|abril|mayo|junio|"
+    r"julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\s+de\s+(?P<text_year>\d{4})(?!\d)",
+    re.IGNORECASE,
+)
+SPANISH_MONTHS = {
+    "enero": 1,
+    "febrero": 2,
+    "marzo": 3,
+    "abril": 4,
+    "mayo": 5,
+    "junio": 6,
+    "julio": 7,
+    "agosto": 8,
+    "septiembre": 9,
+    "setiembre": 9,
+    "octubre": 10,
+    "noviembre": 11,
+    "diciembre": 12,
+}
+SENSITIVE_NAME_PATTERNS = (
+    re.compile(r"\bcredential", re.IGNORECASE),
+    re.compile(r"\bpassword\b", re.IGNORECASE),
+    re.compile(r"\bcontrasen", re.IGNORECASE),
+    re.compile(r"\bclaves?\b", re.IGNORECASE),
+    re.compile(r"\bpin\b", re.IGNORECASE),
+    re.compile(r"\bcodigo.{0,30}tarjetas?.{0,15}acceso", re.IGNORECASE),
+    re.compile(r"\btarjetas?.{0,15}acceso", re.IGNORECASE),
+)
+
+
+def normalized(value):
+    decomposed = unicodedata.normalize("NFKD", value.casefold())
+    return "".join(character for character in decomposed if not unicodedata.combining(character))
+
+
+def is_excluded_path(relative_path):
+    if any(part.casefold() == "credenciales" for part in relative_path.parts):
+        return True
+    filename = relative_path.name
+    if filename.startswith("~$") or filename.startswith(".") or filename.casefold() == "desktop.ini":
+        return True
+    comparable_name = normalized(filename)
+    return any(pattern.search(comparable_name) for pattern in SENSITIVE_NAME_PATTERNS)
+
+
+def is_within_company_root(path):
+    if COMPANY_ROOT is None:
+        return False
+    try:
+        path.resolve().relative_to(COMPANY_ROOT.resolve())
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def is_within_distributor_price_root(path):
+    try:
+        path.resolve().relative_to(DISTRIBUTOR_PRICE_ROOT.resolve())
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def list_directories(relative_path):
+    if COMPANY_ROOT is None:
+        return []
+    parent = COMPANY_ROOT / relative_path
+    if not parent.is_dir():
+        return []
+    return sorted(
+        entry.name
+        for entry in parent.iterdir()
+        if entry.is_dir() and not entry.is_symlink() and entry.name.casefold() != "credenciales"
+    )
+
+
+def build_catalog():
+    if COMPANY_ROOT is None:
+        raise FileNotFoundError("Configura ALMA_COMPANY_ROOT con la ruta local de IPE3.")
+    if not COMPANY_ROOT.is_dir():
+        raise FileNotFoundError("No se encuentra la carpeta local configurada en ALMA_COMPANY_ROOT.")
+
+    documents = []
+    section_counts = {}
+    for current, directory_names, file_names in os.walk(COMPANY_ROOT, followlinks=False):
+        current_path = Path(current)
+        current_relative = current_path.relative_to(COMPANY_ROOT)
+        directory_names[:] = [
+            name for name in directory_names
+            if name.casefold() != "credenciales"
+            and not name.startswith(".")
+            and not (current_path / name).is_symlink()
+        ]
+        for filename in file_names:
+            path = current_path / filename
+            relative = path.relative_to(COMPANY_ROOT)
+            extension = path.suffix.casefold()
+            if extension not in ALLOWED_EXTENSIONS or is_excluded_path(relative) or path.is_symlink():
+                continue
+            if not is_within_company_root(path):
+                continue
+            try:
+                details = path.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            section = relative.parts[0] if len(relative.parts) > 1 else "Archivos principales"
+            section_counts[section] = section_counts.get(section, 0) + 1
+            documents.append({
+                "path": relative.as_posix(),
+                "name": filename,
+                "folder": current_relative.as_posix() if current_relative.parts else "Archivos principales",
+                "section": section,
+                "extension": extension.lstrip(".").upper(),
+                "size": details.st_size,
+                "modified": int(details.st_mtime),
+            })
+
+    documents.sort(key=lambda item: (item["section"].casefold(), item["path"].casefold()))
+    return {
+        "documentCount": len(documents),
+        "sections": [
+            {"name": name, "count": count}
+            for name, count in sorted(section_counts.items(), key=lambda item: item[0].casefold())
+        ],
+        "documents": documents,
+        "clients": list_directories(Path("ADMINISTRATIVO") / "CLIENTES"),
+        "projects": list_directories(Path("PROYECTOS")),
+    }
+
+
+def normalize_phone(value):
+    digits = re.sub(r"\D", "", value)
+    if digits.startswith("593") and len(digits) in {11, 12}:
+        return "+" + digits
+    if len(digits) == 9 and digits.startswith("9"):
+        digits = "0" + digits
+    if len(digits) not in {9, 10}:
+        return ""
+    return digits
+
+
+def extract_emails(value):
+    return {match.lower() for match in EMAIL_PATTERN.findall(value)}
+
+
+def extract_phones(value):
+    return {phone for match in PHONE_PATTERN.findall(value) if (phone := normalize_phone(match))}
+
+
+def parse_proforma_date(value):
+    match = DATE_VALUE_PATTERN.search(value)
+    if not match:
+        return ""
+    if match.group("year_first"):
+        year = int(match.group("year_first"))
+        month = int(match.group("month_first"))
+        day = int(match.group("day_first"))
+    elif match.group("text_day"):
+        year = int(match.group("text_year"))
+        month = SPANISH_MONTHS[match.group("text_month").casefold()]
+        day = int(match.group("text_day"))
+    else:
+        year = int(match.group("year"))
+        if year < 100:
+            year += 2000 if year < 70 else 1900
+        month = int(match.group("month"))
+        day = int(match.group("day"))
+    try:
+        parsed = date(year, month, day)
+    except ValueError:
+        return ""
+    return parsed.isoformat() if 1900 <= year <= 2100 else ""
+
+
+def extract_proforma_dates(text):
+    lines = text.splitlines()
+    dates = set()
+    for index, line in enumerate(lines):
+        for label in DATE_LABEL_PATTERN.finditer(line):
+            context = "\n".join(lines[index:index + 2])[label.end():]
+            parsed = parse_proforma_date(context[:160])
+            if parsed:
+                dates.add(parsed)
+    return sorted(dates)
+
+
+def extract_xlsx_proforma_dates(cells):
+    dates = set(extract_proforma_dates(" ".join(cells.values())))
+    for column, value in cells.items():
+        if not DATE_LABEL_PATTERN.search(value):
+            continue
+        label_index = column_number(column)
+        for target_index in range(label_index + 1, label_index + 4):
+            candidate = cells.get(column_name(target_index), "").strip()
+            if not candidate:
+                continue
+            parsed = parse_proforma_date(candidate)
+            if not parsed and re.fullmatch(r"\d{1,5}(?:\.\d+)?", candidate):
+                serial = int(float(candidate))
+                if 1 <= serial <= 73050:
+                    parsed = (date(1899, 12, 30) + timedelta(days=serial)).isoformat()
+            if parsed:
+                dates.add(parsed)
+                break
+    return dates
+
+
+def parse_xlsx_client_contacts(path):
+    namespace = {"main": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    emails = set()
+    phones = set()
+    dates = set()
+    with zipfile.ZipFile(path) as workbook:
+        xml_files = [
+            item for item in workbook.infolist()
+            if item.filename == "xl/sharedStrings.xml"
+            or re.fullmatch(r"xl/worksheets/sheet\d+\.xml", item.filename)
+        ]
+        if sum(item.file_size for item in xml_files) > 20 * 1024 * 1024:
+            raise ValueError("El contenido de la hoja de cálculo excede el límite de lectura.")
+
+        shared_strings = []
+        if "xl/sharedStrings.xml" in workbook.namelist():
+            shared_root = ET.fromstring(workbook.read("xl/sharedStrings.xml"))
+            shared_strings = [
+                "".join(node.text or "" for node in item.findall(".//main:t", namespace))
+                for item in shared_root.findall("main:si", namespace)
+            ]
+
+        for item in xml_files:
+            if not item.filename.startswith("xl/worksheets/"):
+                continue
+            sheet_root = ET.fromstring(workbook.read(item.filename))
+            for row in sheet_root.findall(".//main:sheetData/main:row", namespace):
+                cells = {}
+                for cell in row.findall("main:c", namespace):
+                    reference = cell.get("r", "")
+                    column = "".join(character for character in reference if character.isalpha())
+                    value_node = cell.find("main:v", namespace)
+                    inline_node = cell.find("main:is", namespace)
+                    if cell.get("t") == "s" and value_node is not None:
+                        value = shared_strings[int(value_node.text)]
+                    elif inline_node is not None:
+                        value = "".join(node.text or "" for node in inline_node.findall(".//main:t", namespace))
+                    elif value_node is not None:
+                        value = value_node.text or ""
+                    else:
+                        continue
+                    cells[column] = value
+
+                dates.update(extract_xlsx_proforma_dates(cells))
+                labels = []
+                for column, value in cells.items():
+                    normalized_value = normalized(value)
+                    if CONTACT_LABEL_PATTERN.search(value):
+                        field = "email" if "email" in normalized_value or "correo" in normalized_value else "phone"
+                        labels.append((column, field))
+                labels.sort(key=lambda item: column_number(item[0]))
+                if not labels:
+                    continue
+
+                first_label_by_field = {}
+                for column, field in labels:
+                    column_index = column_number(column)
+                    if field in first_label_by_field or column_index > 7:
+                        continue
+                    first_label_by_field[field] = column_index
+
+                    for target_index in range(column_index + 1, column_index + 4):
+                        if any(column_number(label_column) == target_index for label_column, _ in labels):
+                            break
+                        target = column_name(target_index)
+                        value = cells.get(target, "").strip()
+                        if not value:
+                            continue
+                        if field == "email":
+                            emails.update(extract_emails(value))
+                        else:
+                            phones.update(extract_phones(value))
+                        break
+
+    return emails, phones, dates
+
+
+def column_number(column):
+    result = 0
+    for character in column:
+        result = result * 26 + ord(character.upper()) - ord("A") + 1
+    return result
+
+
+def column_name(number):
+    result = ""
+    while number:
+        number, remainder = divmod(number - 1, 26)
+        result = chr(ord("A") + remainder) + result
+    return result
+
+
+def parse_pdf_client_contacts(path):
+    executable = shutil.which("pdftotext")
+    if not executable:
+        raise RuntimeError("Hace falta pdftotext para leer los datos de las proformas PDF.")
+    result = subprocess.run(
+        [executable, "-layout", str(path), "-"],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=20,
+        check=False,
+    )
+    if result.returncode:
+        raise RuntimeError("No se pudo leer el texto de una proforma PDF.")
+
+    emails = set()
+    phones = set()
+    dates = set(extract_proforma_dates(result.stdout))
+    for line in result.stdout.splitlines():
+        labels = list(CONTACT_LABEL_PATTERN.finditer(line))
+        for index, label in enumerate(labels):
+            if label.start() > 45:
+                continue
+            normalized_label = normalized(label.group())
+            field = "email" if "email" in normalized_label or "correo" in normalized_label else "phone"
+            end = labels[index + 1].start() if index + 1 < len(labels) else len(line)
+            value = line[label.end():end]
+            if field == "email":
+                emails.update(extract_emails(value))
+            else:
+                phones.update(extract_phones(value))
+            break
+    return emails, phones, dates
+
+
+def build_proforma_contact_suggestions():
+    catalog = build_catalog()
+    suggestions = {}
+    warnings = []
+    scanned = 0
+    for document in catalog["documents"]:
+        relative = PurePosixPath(document["path"])
+        if (
+            len(relative.parts) < 4
+            or relative.parts[:2] != ("ADMINISTRATIVO", "CLIENTES")
+            or relative.suffix.casefold() not in {".pdf", ".xlsx", ".xlsm"}
+            or not any(term in normalized("/".join(relative.parts[3:])) for term in PROFORMA_TERMS)
+        ):
+            continue
+
+        source_path = PurePosixPath(*relative.parts[:3]).as_posix()
+        entry = suggestions.setdefault(source_path, {
+            "sourcePath": source_path,
+            "folder": relative.parts[2],
+            "phones": set(),
+            "emails": set(),
+            "dates": set(),
+            "sources": [],
+        })
+        file_path = COMPANY_ROOT.joinpath(*relative.parts)
+        try:
+            emails, phones, dates = (
+                parse_pdf_client_contacts(file_path)
+                if relative.suffix.casefold() == ".pdf"
+                else parse_xlsx_client_contacts(file_path)
+            )
+            entry["emails"].update(emails)
+            entry["phones"].update(phones)
+            entry["dates"].update(dates)
+            entry["sources"].append(relative.name)
+            scanned += 1
+        except (OSError, ValueError, zipfile.BadZipFile, ET.ParseError, subprocess.TimeoutExpired, RuntimeError) as error:
+            warnings.append({"file": relative.name, "message": str(error)})
+
+    contacts = []
+    for entry in suggestions.values():
+        if not entry["emails"] and not entry["phones"] and not entry["dates"]:
+            continue
+        contacts.append({
+            "sourcePath": entry["sourcePath"],
+            "folder": entry["folder"],
+            "emails": sorted(entry["emails"]),
+            "phones": sorted(entry["phones"]),
+            "dates": sorted(entry["dates"]),
+            "sources": sorted(set(entry["sources"])),
+        })
+    return {"scanned": scanned, "contacts": contacts, "warnings": warnings}
+
+
+class AlmaHandler(SimpleHTTPRequestHandler):
+    server_version = "ALMAAI/1.0"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(APP_ROOT), **kwargs)
+
+    def do_GET(self):
+        request = urlsplit(self.path)
+        if request.path == "/api/product-catalog":
+            try:
+                catalog = json.loads(PRODUCT_CATALOG_FILE.read_text(encoding="utf-8"))
+                if not isinstance(catalog, dict) or not isinstance(catalog.get("products"), list):
+                    raise ValueError("El catálogo local de productos tiene un formato no válido.")
+                self.send_json(200, catalog)
+            except (OSError, ValueError) as error:
+                self.send_json(503, {"error": str(error)})
+            return
+        if request.path == "/api/product-source":
+            self.serve_product_source(parse_qs(request.query).get("path", [""])[0])
+            return
+        if request.path == "/api/catalog":
+            try:
+                self.send_json(200, build_catalog())
+            except (FileNotFoundError, OSError) as error:
+                self.send_json(503, {"error": str(error)})
+            return
+        if request.path == "/api/proforma-contacts":
+            try:
+                self.send_json(200, build_proforma_contact_suggestions())
+            except (FileNotFoundError, OSError, RuntimeError) as error:
+                self.send_json(503, {"error": str(error)})
+            return
+        if request.path == "/api/file":
+            self.serve_company_file(parse_qs(request.query).get("path", [""])[0])
+            return
+        super().do_GET()
+
+    def serve_company_file(self, raw_path):
+        if COMPANY_ROOT is None:
+            self.send_error(404)
+            return
+        relative = PurePosixPath(raw_path)
+        if not raw_path or relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+            self.send_error(404)
+            return
+        if is_excluded_path(relative) or relative.suffix.casefold() not in ALLOWED_EXTENSIONS:
+            self.send_error(404)
+            return
+
+        target = COMPANY_ROOT.joinpath(*relative.parts)
+        if target.is_symlink() or not target.is_file() or not is_within_company_root(target):
+            self.send_error(404)
+            return
+
+        try:
+            content_length = target.stat(follow_symlinks=False).st_size
+            with target.open("rb") as source:
+                self.send_response(200)
+                self.send_header("Content-Type", mimetypes.guess_type(target.name)[0] or "application/octet-stream")
+                self.send_header("Content-Length", str(content_length))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Cache-Control", "no-store")
+                disposition = "inline" if target.suffix.casefold() in INLINE_EXTENSIONS else "attachment"
+                self.send_header(
+                    "Content-Disposition",
+                    f"{disposition}; filename*=UTF-8''{quote(target.name)}",
+                )
+                self.end_headers()
+                while chunk := source.read(64 * 1024):
+                    self.wfile.write(chunk)
+        except OSError:
+            self.send_error(404)
+
+    def serve_product_source(self, raw_path):
+        if DISTRIBUTOR_PRICE_ROOT is None:
+            self.send_error(404)
+            return
+        relative = PurePosixPath(raw_path)
+        if (
+            len(relative.parts) < 2
+            or relative.parts[0] != "PRECIOS DISTRIBUIDORES"
+            or any(part in {"", ".", ".."} for part in relative.parts)
+            or is_excluded_path(relative)
+        ):
+            self.send_error(404)
+            return
+
+        target = DISTRIBUTOR_PRICE_ROOT
+        has_symlink = target.is_symlink()
+        for part in relative.parts[1:]:
+            target = target / part
+            has_symlink = has_symlink or target.is_symlink()
+        if (
+            has_symlink
+            or not target.is_file()
+            or target.suffix.casefold() not in {".pdf", ".jpeg", ".jpg", ".png"}
+            or not is_within_distributor_price_root(target)
+        ):
+            self.send_error(404)
+            return
+
+        try:
+            content_length = target.stat(follow_symlinks=False).st_size
+            with target.open("rb") as source:
+                self.send_response(200)
+                self.send_header("Content-Type", mimetypes.guess_type(target.name)[0] or "application/octet-stream")
+                self.send_header("Content-Length", str(content_length))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Disposition", f"inline; filename*=UTF-8''{quote(target.name)}")
+                self.end_headers()
+                while chunk := source.read(64 * 1024):
+                    self.wfile.write(chunk)
+        except BrokenPipeError:
+            return
+        except OSError:
+            self.send_error(404)
+
+    def send_json(self, status, payload):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format_string, *args):
+        return
+
+
+if __name__ == "__main__":
+    address = ("127.0.0.1", 8765)
+    print(f"ALMA AI disponible en http://{address[0]}:{address[1]}")
+    ThreadingHTTPServer(address, AlmaHandler).serve_forever()

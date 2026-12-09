@@ -1,0 +1,1931 @@
+const MODULES = {
+  clients: {
+    label: "Clientes",
+    singular: "cliente",
+    description: "Organiza los contactos e instituciones con las que trabaja IPE3.",
+    icon: "◉",
+    fields: [
+      { key: "name", label: "Cliente / organización", required: true },
+      { key: "registrationDate", label: "Fecha de registro (proforma más antigua)", type: "date" },
+      { key: "organization", label: "Nombre del contacto (opcional)" },
+      { key: "businessType", label: "Giro de negocio", type: "text", maxLength: 100, options: ["Residencial", "Comercial", "Industrial", "Salud", "Educación", "Construcción", "Sector público", "Telecomunicaciones", "Transporte", "Agroindustria", "Otro"] },
+      { key: "phone", label: "Teléfono", type: "tel" },
+      { key: "email", label: "Correo electrónico", type: "email" },
+      { key: "status", label: "Estado", type: "select", options: ["Por revisar", "Activo", "Prospecto", "Inactivo"], required: true },
+      { key: "notes", label: "Notas", type: "textarea", full: true }
+    ],
+    columns: [
+      { key: "name", label: "Cliente / organización", primary: true, sub: "organization" },
+      { key: "businessType", label: "Giro de negocio" },
+      { key: "registrationDate", label: "Fecha de registro" },
+      { key: "completedWorkCount", label: "Trabajos realizados" },
+      { key: "phone", label: "Teléfono" },
+      { key: "email", label: "Correo" },
+      { key: "status", label: "Estado", badge: true }
+    ]
+  },
+  quotes: {
+    label: "Cotizaciones",
+    singular: "cotización",
+    description: "Consulta y administra cotizaciones recibidas desde el sitio de IPE3.",
+    icon: "▤",
+    fields: [
+      { key: "code", label: "Código", required: true },
+      { key: "client", label: "Cliente", required: true },
+      { key: "service", label: "Servicio", type: "select", options: ["Proyectos eléctricos", "Domótica y automatización", "Seguridad electrónica", "Mantenimiento médico", "Otro"], required: true },
+      { key: "amount", label: "Valor estimado (USD)", type: "number", min: "0", step: "0.01" },
+      { key: "date", label: "Fecha", type: "date", required: true },
+      { key: "status", label: "Estado", type: "select", options: ["Nueva", "Contactada", "Enviada", "Aceptada", "Rechazada", "Completada"], required: true },
+      { key: "notes", label: "Notas", type: "textarea", full: true }
+    ],
+    columns: [
+      { key: "code", label: "Código", primary: true, sub: "client" },
+      { key: "service", label: "Servicio" },
+      { key: "amount", label: "Valor", currency: true },
+      { key: "date", label: "Fecha" },
+      { key: "status", label: "Estado", badge: true }
+    ]
+  },
+  projects: {
+    label: "Proyectos",
+    singular: "proyecto",
+    description: "Controla el avance, responsables y fechas de los trabajos de ingeniería.",
+    icon: "▦",
+    fields: [
+      { key: "name", label: "Nombre del proyecto", required: true },
+      { key: "client", label: "Cliente" },
+      { key: "manager", label: "Responsable" },
+      { key: "startDate", label: "Fecha de inicio", type: "date" },
+      { key: "dueDate", label: "Fecha de entrega", type: "date" },
+      { key: "status", label: "Estado", type: "select", options: ["Por revisar", "Planificado", "En curso", "En revisión", "Completado", "Pausado"], required: true },
+      { key: "notes", label: "Notas", type: "textarea", full: true }
+    ],
+    columns: [
+      { key: "name", label: "Proyecto", primary: true, sub: "client" },
+      { key: "manager", label: "Responsable" },
+      { key: "startDate", label: "Inicio" },
+      { key: "dueDate", label: "Entrega" },
+      { key: "status", label: "Estado", badge: true }
+    ]
+  },
+  tasks: {
+    label: "Actividades",
+    singular: "actividad",
+    description: "Da seguimiento a tareas y compromisos del equipo.",
+    icon: "✓",
+    fields: [
+      { key: "title", label: "Actividad", required: true },
+      { key: "project", label: "Proyecto relacionado" },
+      { key: "assignee", label: "Responsable" },
+      { key: "dueDate", label: "Fecha límite", type: "date" },
+      { key: "priority", label: "Prioridad", type: "select", options: ["Baja", "Media", "Alta"], required: true },
+      { key: "status", label: "Estado", type: "select", options: ["Pendiente", "En curso", "Completado"], required: true },
+      { key: "notes", label: "Notas", type: "textarea", full: true }
+    ],
+    columns: [
+      { key: "title", label: "Actividad", primary: true, sub: "project" },
+      { key: "assignee", label: "Responsable" },
+      { key: "dueDate", label: "Fecha límite" },
+      { key: "priority", label: "Prioridad" },
+      { key: "status", label: "Estado", badge: true }
+    ]
+  },
+  expenses: {
+    label: "Gastos",
+    singular: "gasto",
+    description: "Lleva un registro sencillo de gastos operativos. No sustituye la contabilidad oficial.",
+    icon: "$",
+    fields: [
+      { key: "description", label: "Descripción", required: true },
+      { key: "category", label: "Categoría", type: "select", options: ["Materiales", "Transporte", "Herramientas", "Servicios", "Otro"], required: true },
+      { key: "amount", label: "Valor (USD)", type: "number", min: "0.01", step: "0.01", required: true },
+      { key: "date", label: "Fecha", type: "date", required: true },
+      { key: "project", label: "Proyecto relacionado" },
+      { key: "status", label: "Estado", type: "select", options: ["Pendiente", "Pagado"], required: true },
+      { key: "notes", label: "Notas", type: "textarea", full: true }
+    ],
+    columns: [
+      { key: "description", label: "Descripción", primary: true, sub: "category" },
+      { key: "project", label: "Proyecto" },
+      { key: "amount", label: "Valor", currency: true },
+      { key: "date", label: "Fecha" },
+      { key: "status", label: "Estado", badge: true }
+    ]
+  },
+  equipment: {
+    label: "Equipos",
+    singular: "equipo",
+    description: "Mantén un inventario básico de equipos, herramientas y activos de trabajo.",
+    icon: "⌘",
+    fields: [
+      { key: "name", label: "Equipo o herramienta", required: true },
+      { key: "serial", label: "Código o número de serie" },
+      { key: "location", label: "Ubicación" },
+      { key: "assignedTo", label: "Asignado a" },
+      { key: "lastMaintenance", label: "Último mantenimiento", type: "date" },
+      { key: "status", label: "Estado", type: "select", options: ["Disponible", "En uso", "En mantenimiento", "Fuera de servicio"], required: true },
+      { key: "notes", label: "Notas", type: "textarea", full: true }
+    ],
+    columns: [
+      { key: "name", label: "Equipo", primary: true, sub: "serial" },
+      { key: "location", label: "Ubicación" },
+      { key: "assignedTo", label: "Asignado a" },
+      { key: "lastMaintenance", label: "Mantenimiento" },
+      { key: "status", label: "Estado", badge: true }
+    ]
+  },
+  products: {
+    label: "Productos",
+    singular: "producto",
+    description: "Consulta el catálogo y los precios de venta con un 30% sobre el costo distribuidor, antes de IVA.",
+    icon: "▣",
+    fields: [
+      { key: "name", label: "Producto", required: true },
+      { key: "code", label: "Código / modelo" },
+      { key: "category", label: "Categoría", required: true },
+      { key: "distributorPrice", label: "Precio distribuidor (USD)", type: "number", min: "0.01", step: "0.01", required: true },
+      { key: "sourcePath", label: "Archivo de origen" },
+      { key: "notes", label: "Notas", type: "textarea", full: true }
+    ],
+    columns: [
+      { key: "name", label: "Producto", primary: true, sub: "code" },
+      { key: "category", label: "Categoría" },
+      { key: "distributorPrice", label: "Distribuidor", currency: true },
+      { key: "salePrice", label: "Venta antes de IVA", currency: true }
+    ]
+  }
+};
+
+const EMPTY_DATA = () => Object.fromEntries(Object.keys(MODULES).map((key) => [key, []]));
+const NAV_LABELS = {
+  dashboard: "Resumen",
+  calendar: "Calendario",
+  documents: "Documentos",
+  ...Object.fromEntries(Object.entries(MODULES).map(([key, value]) => [key, value.label]))
+};
+const content = document.querySelector("#content");
+const modalOverlay = document.querySelector("#modal-overlay");
+const recordForm = document.querySelector("#record-form");
+const formFields = document.querySelector("#form-fields");
+const toast = document.querySelector("#toast");
+const sidebar = document.querySelector("#sidebar");
+let activeView = "dashboard";
+let editingRecordId = null;
+let toastTimer;
+let data = EMPTY_DATA();
+let companyCatalog = null;
+let companyCatalogError = "";
+let localProductCatalog = null;
+let localProductCatalogError = "";
+let localProductCatalogLoading = false;
+let productCatalogTab = "local";
+let localProductQuery = "";
+let localProductLimit = 50;
+let productReviewSelectedId = "";
+let documentQuery = "";
+let documentSection = "";
+let documentLimit = 100;
+let clientStatusFilter = "";
+let clientBusinessTypeFilter = "";
+let clientDateFromFilter = "";
+let clientDateToFilter = "";
+let calendarEvents = [];
+let calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+let calendarLoading = false;
+let calendarError = "";
+let calendarRequestSequence = 0;
+let editingCalendarEventId = "";
+let productReviewState = null;
+let productReviewQuery = "";
+let currentUser = null;
+let firebaseAuth = null;
+let firebaseModules = null;
+let legacyMigrationPrompted = false;
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[character]);
+}
+
+function notify(message, isError = false) {
+  window.clearTimeout(toastTimer);
+  toast.textContent = message;
+  toast.classList.toggle("is-error", isError);
+  toast.classList.add("is-visible");
+  toastTimer = window.setTimeout(() => toast.classList.remove("is-visible"), 3200);
+}
+
+function setAuthStatus(message, isError = false) {
+  const status = document.querySelector("#auth-status");
+  status.textContent = message || "";
+  status.classList.toggle("is-error", isError);
+}
+
+function isAuthConfigurationReady() {
+  const config = window.ALMA_CONFIG || {};
+  const firebase = config.firebase || {};
+  const requiredKeys = ["apiKey", "authDomain", "projectId", "appId"];
+  return Boolean(
+    /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(config.apiUrl || "") &&
+    requiredKeys.every((key) => typeof firebase[key] === "string" && firebase[key].trim() && !firebase[key].startsWith("REEMPLAZAR"))
+  );
+}
+
+function normalizeRemoteData(records) {
+  const requiredModules = Object.keys(MODULES).filter((key) => key !== "products");
+  if (!records || requiredModules.some((key) => !Array.isArray(records[key])) ||
+      (records.products != null && !Array.isArray(records.products))) {
+    throw new Error("Apps Script devolvió datos incompletos para los módulos de ALMA.");
+  }
+  return Object.fromEntries(Object.keys(MODULES).map((key) => [key, records[key] || []]));
+}
+
+async function offerLegacyBrowserMigration() {
+  if (legacyMigrationPrompted) return;
+  legacyMigrationPrompted = true;
+  let raw;
+  try {
+    raw = localStorage.getItem("ipe3.alma.records.v1");
+  } catch (error) {
+    notify("No se pudo revisar el almacenamiento de la versión anterior.", true);
+    return;
+  }
+  if (!raw) return;
+
+  let previous;
+  try {
+    previous = JSON.parse(raw);
+  } catch (error) {
+    notify("Los datos locales de la versión anterior no tienen un formato válido.", true);
+    return;
+  }
+  const requiredModules = Object.keys(MODULES).filter((key) => key !== "products");
+  if (!previous || requiredModules.some((key) => !Array.isArray(previous[key])) ||
+      (previous.products != null && !Array.isArray(previous.products))) {
+    notify("Los datos locales de la versión anterior están incompletos; no se modificaron.", true);
+    return;
+  }
+  previous.products = previous.products || [];
+  const count = Object.keys(MODULES).reduce((total, key) => total + previous[key].length, 0);
+  if (!count) return;
+  if (count > 1000) {
+    notify("Hay más de 1.000 registros locales. Exporta un respaldo y divídelo antes de importarlo.", true);
+    return;
+  }
+  if (!window.confirm(`Se encontraron ${count} registros locales de la versión anterior. ¿Deseas copiarlos al espacio compartido de IPE3?`)) return;
+
+  const records = Object.fromEntries(Object.keys(MODULES).map((key) => [
+    key,
+    key === "quotes"
+      ? previous[key].map((record) => ({ ...record, id: String(record.code || record.id) }))
+      : previous[key]
+  ]));
+  const result = await managementRequest("restore", { records });
+  data = normalizeRemoteData(result.records);
+  try {
+    localStorage.removeItem("ipe3.alma.records.v1");
+    notify("Los registros locales se copiaron a Google Sheets.");
+  } catch (error) {
+    notify("Los registros se copiaron, pero no se pudo borrar la copia local antigua.", true);
+  }
+}
+
+async function managementRequest(action, values = {}) {
+  if (!currentUser) throw new Error("Inicia sesión para continuar.");
+  const config = window.ALMA_CONFIG || {};
+  const response = await fetch(config.apiUrl, {
+    method: "POST",
+    mode: "cors",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({
+      type: "management",
+      action,
+      idToken: await currentUser.getIdToken(),
+      ...values
+    })
+  });
+  let result;
+  try {
+    result = await response.json();
+  } catch (error) {
+    throw new Error("Apps Script no devolvió JSON. Verifica la URL y publica la versión actualizada.");
+  }
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || `Apps Script respondió ${response.status}.`);
+  }
+  return result;
+}
+
+function showAuthGate(message, isError = false, allowSignOut = false, allowResendVerification = false) {
+  document.querySelector("#app-shell").hidden = true;
+  document.querySelector("#auth-gate").hidden = false;
+  document.querySelector("#gate-sign-out").hidden = !allowSignOut;
+  document.querySelector("#resend-verification").hidden = !allowResendVerification;
+  setAuthStatus(message, isError);
+}
+
+function secureProfilePhotoUrl(value) {
+  try {
+    const url = new URL(String(value || ""));
+    return url.protocol === "https:" ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function renderProfileHeader(user) {
+  const displayName = user?.displayName?.trim() || user?.email?.split("@")[0] || "Mi perfil";
+  const photoUrl = secureProfilePhotoUrl(user?.photoURL);
+  const initials = displayName.split(/\s+/).slice(0, 2).map((part) => part[0] || "").join("").toLocaleUpperCase("es");
+  document.querySelector("#profile-name").textContent = displayName;
+  document.querySelector("#profile-email").textContent = user?.email || "";
+  document.querySelector("#profile-avatar").innerHTML = photoUrl
+    ? `<img src="${escapeHtml(photoUrl)}" alt="">`
+    : `<span>${escapeHtml(initials || "A")}</span>`;
+}
+
+function openProfileDialog() {
+  if (!currentUser) return;
+  document.querySelector("#profile-display-name").value = currentUser.displayName || currentUser.email?.split("@")[0] || "";
+  document.querySelector("#profile-photo-url").value = secureProfilePhotoUrl(currentUser.photoURL);
+  document.querySelector("#profile-email-note").textContent = `Correo de acceso: ${currentUser.email || "No disponible"}`;
+  document.querySelector("#profile-overlay").hidden = false;
+  document.body.style.overflow = "hidden";
+  document.querySelector("#profile-display-name").focus();
+}
+
+function closeProfileDialog() {
+  document.querySelector("#profile-overlay").hidden = true;
+  document.body.style.overflow = "";
+  document.querySelector("#profile-form").reset();
+}
+
+async function saveProfile(event) {
+  event.preventDefault();
+  if (!currentUser || !firebaseModules?.updateProfile) return;
+  const form = new FormData(event.currentTarget);
+  const displayName = String(form.get("displayName") || "").trim();
+  const photoValue = String(form.get("photoURL") || "").trim();
+  const photoURL = secureProfilePhotoUrl(photoValue);
+  if (!displayName) {
+    notify("Escribe un nombre para mostrar.", true);
+    return;
+  }
+  if (photoValue && !photoURL) {
+    notify("La foto debe ser un enlace HTTPS válido.", true);
+    return;
+  }
+  const submitButton = event.currentTarget.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  try {
+    await firebaseModules.updateProfile(currentUser, { displayName, photoURL: photoURL || null });
+    await currentUser.reload();
+    currentUser = firebaseAuth.currentUser;
+    renderProfileHeader(currentUser);
+    closeProfileDialog();
+    notify("Perfil actualizado.");
+  } catch (error) {
+    notify(`No se pudo actualizar el perfil: ${error.message}`, true);
+  } finally {
+    submitButton.disabled = false;
+  }
+}
+
+async function handleAuthenticatedUser(user) {
+  currentUser = user;
+  if (!user) {
+    data = EMPTY_DATA();
+    renderProfileHeader(null);
+    showAuthGate("Ingresa con la cuenta administrativa autorizada por IPE3.");
+    return;
+  }
+  if (!user.emailVerified) {
+    showAuthGate("Verifica el correo de esta cuenta y luego vuelve a iniciar sesión.", true, true, true);
+    return;
+  }
+
+  setAuthStatus("Verificando acceso y cargando datos...");
+  try {
+    const result = await managementRequest("bootstrap");
+    if (!currentUser || currentUser.uid !== user.uid) return;
+    data = normalizeRemoteData(result.records);
+    try {
+      await offerLegacyBrowserMigration();
+    } catch (error) {
+      notify(`No se migraron los datos locales anteriores: ${error.message}`, true);
+    }
+    if (!currentUser || currentUser.uid !== user.uid) return;
+    renderProfileHeader(user);
+    document.querySelector("#app-shell").hidden = false;
+    document.querySelector("#auth-gate").hidden = true;
+    render();
+    void loadLocalProductCatalog();
+    await loadCompanyCatalog();
+  } catch (error) {
+    showAuthGate(error.message || "No se pudo conectar con Apps Script.", true, true);
+  }
+}
+
+async function initializeFirebaseAuth() {
+  if (!isAuthConfigurationReady()) {
+    document.querySelectorAll("#login-form input, #login-button, #signup-button, #google-login").forEach((control) => {
+      control.disabled = true;
+    });
+    setAuthStatus("Falta configurar la API de Apps Script y los datos públicos de Firebase en config.js.", true);
+    return;
+  }
+
+  setAuthStatus("Cargando acceso...");
+  try {
+    const [appSdk, authSdk] = await Promise.all([
+      import("https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js"),
+      import("https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js")
+    ]);
+    const app = appSdk.initializeApp(window.ALMA_CONFIG.firebase, "alma-management");
+    firebaseAuth = authSdk.getAuth(app);
+    firebaseAuth.languageCode = "es";
+    firebaseModules = authSdk;
+    document.querySelector("#auth-config-note").hidden = true;
+    document.querySelectorAll("#login-form input, #login-button, #signup-button, #google-login").forEach((control) => {
+      control.disabled = false;
+    });
+    authSdk.onAuthStateChanged(firebaseAuth, (user) => {
+      handleAuthenticatedUser(user).catch((error) => showAuthGate(error.message, true, true));
+    });
+  } catch (error) {
+    showAuthGate(`No se pudo iniciar Firebase: ${error.message || "revisa la conexión y config.js"}`, true);
+  }
+}
+
+function dateLabel(value) {
+  if (!value) return "—";
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("es-EC", { dateStyle: "medium" }).format(date);
+}
+
+function currency(value) {
+  if (value === "" || value == null) return "—";
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return "—";
+  return new Intl.NumberFormat("es-EC", { style: "currency", currency: "USD" }).format(amount);
+}
+
+function countAll() {
+  return Object.keys(MODULES).reduce((total, key) => total + data[key].length, 0);
+}
+
+function amountTotal(records) {
+  return records.reduce((total, record) => {
+    const amount = Number(record.amount);
+    return total + (Number.isFinite(amount) ? amount : 0);
+  }, 0);
+}
+
+function ecuadorToday() {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: "America/Guayaquil",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function renderStatusBars(records, statuses, field = "status") {
+  return statuses.map((status) => {
+    const count = records.filter((record) => record[field] === status).length;
+    const width = records.length ? Math.round((count / records.length) * 100) : 0;
+    return `<div class="dashboard-bar-row"><span>${escapeHtml(status)}</span><span class="dashboard-bar-track"><span style="width:${width}%"></span></span><strong>${count}</strong></div>`;
+  }).join("");
+}
+
+function renderDashboard() {
+  const today = ecuadorToday();
+  const nextWeek = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10);
+  const month = today.slice(0, 7);
+  const productPlan = localProductCatalog
+    ? planProductCatalogImport(localProductCatalog.products, localProductCatalog.duplicatePriceConflicts || [])
+    : null;
+  const openProjects = data.projects.filter((record) => !["Completado", "Pausado"].includes(record.status));
+  const openTasks = data.tasks.filter((record) => record.status !== "Completado");
+  const overdueTasks = openTasks.filter((record) => record.dueDate && record.dueDate < today);
+  const upcomingTasks = openTasks.filter((record) => record.dueDate && record.dueDate >= today && record.dueDate <= nextWeek);
+  const overdueProjects = openProjects.filter((record) => record.dueDate && record.dueDate < today);
+  const currentMonthExpenses = data.expenses.filter((record) => String(record.date || "").startsWith(month));
+  const acceptedQuotes = data.quotes.filter((record) => ["Aceptada", "Completada"].includes(record.status));
+  const activity = Object.entries(MODULES).flatMap(([key, module]) =>
+    data[key].map((record) => ({ key, label: module.label, title: record.name || record.title || record.description || record.code || "Registro", date: record.updatedAt || record.createdAt }))
+  ).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 6);
+  const quickAccess = [
+    { key: "clients", icon: "◉", title: "Clientes", detail: "Contactos y seguimiento", count: data.clients.length },
+    { key: "quotes", icon: "▤", title: "Cotizaciones", detail: "Oportunidades y ventas", count: data.quotes.length },
+    { key: "projects", icon: "▦", title: "Proyectos", detail: "Planificación y entregas", count: openProjects.length },
+    { key: "tasks", icon: "✓", title: "Actividades", detail: "Pendientes y vencimientos", count: openTasks.length },
+    { key: "expenses", icon: "$", title: "Gastos", detail: "Pagos y costos operativos", count: data.expenses.length },
+    { key: "equipment", icon: "⌘", title: "Equipos", detail: "Asignación y mantenimiento", count: data.equipment.length },
+    {
+      key: "products",
+      icon: "▣",
+      title: "Productos",
+      detail: localProductCatalog
+        ? `${localProductCatalog.products.length} fichas locales · ${productPlan.planned.length} listas`
+        : "Catálogo y precios de venta",
+      count: data.products.length
+    }
+  ];
+
+  return `
+    <div class="page-heading">
+      <div><p class="eyebrow">PANEL DE CONTROL</p><h1>Resumen operativo</h1><p>Indicadores de cotizaciones, proyectos, actividades, gastos e inventario.</p></div>
+      <button class="button button-primary" data-action="new" type="button"><span aria-hidden="true">+</span> Crear registro</button>
+    </div>
+    <section class="stats-grid dashboard-kpis" aria-label="Indicadores generales">
+      <article class="stat-card"><div class="stat-top"><span>Clientes</span><span class="stat-icon">◉</span></div><strong class="stat-value">${data.clients.length}</strong><span class="stat-hint">registrados</span></article>
+      <article class="stat-card"><div class="stat-top"><span>Cotizaciones</span><span class="stat-icon">▤</span></div><strong class="stat-value">${data.quotes.length}</strong><span class="stat-hint">${escapeHtml(currency(amountTotal(data.quotes)))} cotizados</span></article>
+      <article class="stat-card"><div class="stat-top"><span>Proyectos activos</span><span class="stat-icon">▦</span></div><strong class="stat-value">${openProjects.length}</strong><span class="stat-hint">${overdueProjects.length} atrasados</span></article>
+      <article class="stat-card"><div class="stat-top"><span>Actividades pendientes</span><span class="stat-icon">✓</span></div><strong class="stat-value">${openTasks.length}</strong><span class="stat-hint">${overdueTasks.length} atrasadas · ${upcomingTasks.length} próximas</span></article>
+      <article class="stat-card"><div class="stat-top"><span>Productos en Sheets</span><span class="stat-icon">▣</span></div><strong class="stat-value">${data.products.length}</strong><span class="stat-hint">aprobados y sincronizados</span></article>
+      <article class="stat-card"><div class="stat-top"><span>OCR por revisar</span><span class="stat-icon">⌕</span></div><strong class="stat-value">${productPlan ? productPlan.reviewCount : localProductCatalogLoading ? "…" : "—"}</strong><span class="stat-hint">${productPlan ? `${productPlan.planned.length} listos para importar` : "Catálogo local Tecnoglobal"}</span></article>
+    </section>
+    <section class="quick-access" aria-labelledby="quick-access-title">
+      <div class="quick-access-heading"><div><p class="eyebrow">NAVEGACIÓN DIRECTA</p><h2 id="quick-access-title">Accesos rápidos</h2></div><p>Abre cada área y continúa la gestión desde aquí.</p></div>
+      <div class="quick-nav-grid">
+        ${quickAccess.map((item) => `
+          <button class="quick-nav-card" data-view="${item.key}" type="button" aria-label="Abrir ${escapeHtml(item.title)}">
+            <span class="quick-nav-icon" aria-hidden="true">${item.icon}</span>
+            <span class="quick-nav-copy"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.detail)}</small></span>
+            <span class="quick-nav-count">${item.count}</span>
+          </button>`).join("")}
+      </div>
+    </section>
+    <div class="dashboard-panels">
+      <section class="panel">
+        <div class="panel-heading"><h2>Cotizaciones y ventas</h2><button class="text-button" data-view="quotes" type="button">Ver cotizaciones</button></div>
+        <div class="dashboard-panel-body">
+          <div class="dashboard-metrics"><span><small>Monto cotizado</small><strong>${escapeHtml(currency(amountTotal(data.quotes)))}</strong></span><span><small>Aceptado / completado</small><strong>${escapeHtml(currency(amountTotal(acceptedQuotes)))}</strong></span></div>
+          <div class="dashboard-bars">${renderStatusBars(data.quotes, ["Nueva", "Contactada", "Enviada", "Aceptada", "Rechazada", "Completada"])}</div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-heading"><h2>Proyectos</h2><button class="text-button" data-view="projects" type="button">Ver proyectos</button></div>
+        <div class="dashboard-panel-body">
+          <div class="dashboard-metrics"><span><small>Activos</small><strong>${openProjects.length}</strong></span><span><small>Con entrega vencida</small><strong>${overdueProjects.length}</strong></span></div>
+          <div class="dashboard-bars">${renderStatusBars(data.projects, ["Por revisar", "Planificado", "En curso", "En revisión", "Completado", "Pausado"])}</div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-heading"><h2>Actividades</h2><button class="text-button" data-view="tasks" type="button">Ver actividades</button></div>
+        <div class="dashboard-panel-body">
+          <div class="dashboard-metrics"><span><small>Atrasadas</small><strong>${overdueTasks.length}</strong></span><span><small>Próximos 7 días</small><strong>${upcomingTasks.length}</strong></span></div>
+          <div class="dashboard-list">
+            ${overdueTasks.slice(0, 4).map((record) => `<button class="dashboard-list-row" data-view="tasks" type="button"><span>${escapeHtml(record.title || "Actividad")}</span><small>Vencida · ${dateLabel(record.dueDate)}</small></button>`).join("") || `<p class="dashboard-empty">No hay actividades atrasadas.</p>`}
+          </div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-heading"><h2>Gastos del mes</h2><button class="text-button" data-view="expenses" type="button">Ver gastos</button></div>
+        <div class="dashboard-panel-body">
+          <div class="dashboard-metrics"><span><small>Total registrado</small><strong>${escapeHtml(currency(amountTotal(currentMonthExpenses)))}</strong></span><span><small>Pendientes de pago</small><strong>${currentMonthExpenses.filter((record) => record.status === "Pendiente").length}</strong></span></div>
+          <p class="dashboard-footnote">Período: ${escapeHtml(month)}</p>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-heading"><h2>Equipos y productos</h2><button class="text-button" data-view="equipment" type="button">Ver equipos</button></div>
+        <div class="dashboard-panel-body">
+          <div class="dashboard-bars">${renderStatusBars(data.equipment, ["Disponible", "En uso", "En mantenimiento", "Fuera de servicio"])}</div>
+          <button class="dashboard-catalog-link" data-view="products" type="button"><span><strong>Productos sincronizados</strong><small>Confirmados en Google Sheets</small></span><strong>${data.products.length}</strong></button>
+          <button class="dashboard-catalog-link" data-view="products" type="button"><span><strong>Catálogo OCR local</strong><small>${productPlan ? `${productPlan.planned.length} listos · ${productPlan.reviewCount} por revisar` : "Se carga desde esta computadora"}</small></span><strong>${localProductCatalog?.products.length ?? "—"}</strong></button>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-heading"><h2>Actividad reciente</h2><span>${countAll()} registros</span></div>
+        <div class="activity-list">
+          ${activity.length ? activity.map((item) => `<button class="activity-row" data-view="${escapeHtml(item.key)}" type="button"><span class="activity-main"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.label)}</small></span><span class="activity-meta">${dateLabel(item.date?.slice(0, 10))}</span></button>`).join("") : `<div class="empty-state"><strong>Aún no hay registros</strong>Empieza creando un cliente, una cotización o un proyecto.</div>`}
+        </div>
+      </section>
+    </div>`;
+}
+
+function renderCell(record, column) {
+  const value = record[column.key];
+  if (column.key === "completedWorkCount") {
+    return `<span class="client-work-count" title="Proyectos vinculados con estado Completado">${completedWorkCountForClient(record)}</span>`;
+  }
+  if (column.badge) return `<span class="status-badge" data-status="${escapeHtml(value)}">${escapeHtml(value || "Sin estado")}</span>`;
+  if (column.currency) return escapeHtml(currency(value));
+  if (column.key === "date" || column.key.endsWith("Date") || column.key === "lastMaintenance") return escapeHtml(dateLabel(value));
+  if (column.primary) {
+    const sub = column.sub && record[column.sub] ? `<small class="cell-secondary">${escapeHtml(record[column.sub])}</small>` : "";
+    return `<span>${escapeHtml(value || "—")}</span>${sub}`;
+  }
+  return escapeHtml(value || "—");
+}
+
+function renderModule(key, query = "") {
+  const module = MODULES[key];
+  const normalizedQuery = query.trim().toLocaleLowerCase("es");
+  const searchedRecords = data[key].filter((record) => !normalizedQuery || Object.values(record).some((value) => String(value ?? "").toLocaleLowerCase("es").includes(normalizedQuery)));
+  const records = key === "clients" ? searchedRecords.filter(matchesClientFilters) : searchedRecords;
+  const hasClientFilters = key === "clients" && Boolean(clientStatusFilter || clientBusinessTypeFilter || clientDateFromFilter || clientDateToFilter);
+  const clientStatuses = key === "clients"
+    ? MODULES.clients.fields.find((field) => field.key === "status").options
+    : [];
+  const clientBusinessTypes = key === "clients"
+    ? [...new Set(data.clients.map((record) => String(record.businessType || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"))
+    : [];
+  const recordCount = key === "products"
+    ? `${records.length} en Sheets`
+    : `${records.length} ${key === "clients" ? records.length === 1 ? "cliente" : "clientes" : records.length === 1 ? "registro" : "registros"}${key === "clients" && records.length !== data.clients.length ? ` de ${data.clients.length}` : ""}`;
+  return `
+    <div class="page-heading">
+      <div><p class="eyebrow">GESTIÓN OPERATIVA</p><h1>${escapeHtml(module.label)}</h1><p>${escapeHtml(module.description)}</p></div>
+      <button class="button button-primary" data-action="new" type="button"><span aria-hidden="true">+</span> Nuevo ${escapeHtml(module.singular)}</button>
+    </div>
+    <div class="table-toolbar ${["clients", "products"].includes(key) ? "clients-toolbar" : ""}">
+      <input class="search-input" id="record-search" type="search" placeholder="Buscar ${escapeHtml(module.label.toLocaleLowerCase("es"))}${key === "products" ? " en Google Sheets" : ""}..." aria-label="Buscar en ${escapeHtml(module.label)}${key === "products" ? " en Google Sheets" : ""}" value="${escapeHtml(query)}">
+      ${key === "clients" ? '<button class="button button-quiet contact-import-button" data-action="import-proforma-contacts" type="button">Actualizar fechas y contactos</button>' : ""}
+      ${key === "clients" ? `<label class="client-filter"><span>Estado</span><select class="search-input" id="client-status-filter" aria-label="Filtrar clientes por estado"><option value="">Todos</option>${clientStatuses.map((status) => `<option value="${escapeHtml(status)}" ${clientStatusFilter === status ? "selected" : ""}>${escapeHtml(status)}</option>`).join("")}</select></label>
+      <label class="client-filter"><span>Giro</span><select class="search-input" id="client-business-type-filter" aria-label="Filtrar clientes por giro de negocio"><option value="">Todos</option><option value="__unclassified" ${clientBusinessTypeFilter === "__unclassified" ? "selected" : ""}>Sin clasificar</option>${clientBusinessTypes.map((type) => `<option value="${escapeHtml(type)}" ${clientBusinessTypeFilter === type ? "selected" : ""}>${escapeHtml(type)}</option>`).join("")}</select></label>
+      <label class="client-filter"><span>Registro desde</span><input class="search-input client-date-filter" id="client-date-from-filter" type="date" aria-label="Fecha de registro desde" value="${escapeHtml(clientDateFromFilter)}"></label>
+      <label class="client-filter"><span>hasta</span><input class="search-input client-date-filter" id="client-date-to-filter" type="date" aria-label="Fecha de registro hasta" value="${escapeHtml(clientDateToFilter)}"></label>
+      ${hasClientFilters ? '<button class="button button-quiet" data-action="clear-client-filters" type="button">Limpiar filtros</button>' : ""}` : ""}
+      ${key === "products" && isLocalCatalogRuntime() ? '<button class="button button-quiet product-import-button" data-action="refresh-product-catalog" type="button">Actualizar catálogo OCR</button><button class="button button-quiet product-import-button" data-action="import-product-catalog" type="button">Importar listos a Sheets</button>' : ""}
+      <span class="record-count">${recordCount}</span>
+    </div>
+    ${key === "products" ? `${renderProductOverview()}${renderProductWorkspace()}` : ""}
+    <div class="table-wrap">
+      <table class="records-table">
+        <thead><tr>${module.columns.map((column) => `<th scope="col">${escapeHtml(column.label)}</th>`).join("")}<th scope="col">Acciones</th></tr></thead>
+        <tbody>
+          ${records.length ? records.map((record) => `<tr data-record-id="${escapeHtml(record.id)}">${module.columns.map((column) => `<td class="${column.primary ? "primary-cell" : ""}">${renderCell(record, column)}</td>`).join("")}<td><div class="row-actions"><button class="text-button" data-action="edit" data-id="${escapeHtml(record.id)}" type="button">Editar</button>${key === "quotes" ? "" : `<button class="text-button danger" data-action="delete" data-id="${escapeHtml(record.id)}" type="button">Eliminar</button>`}</div></td></tr>`).join("") : `<tr><td class="table-empty" colspan="${module.columns.length + 1}">${normalizedQuery || hasClientFilters ? "No se encontraron coincidencias con estos filtros." : key === "products" ? "Aún no hay productos aprobados en Google Sheets. Revisa los candidatos locales arriba o agrega un producto manualmente." : `Todavía no hay ${escapeHtml(module.label.toLocaleLowerCase("es"))}. Usa “Nuevo ${escapeHtml(module.singular)}” para agregar el primero.`}</td></tr>`}
+        </tbody>
+      </table>
+    </div>
+    `;
+}
+
+function calendarDateValue(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function calendarMonthValue(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function renderCalendar() {
+  const year = calendarMonth.getFullYear();
+  const month = calendarMonth.getMonth();
+  const firstOffset = (new Date(year, month, 1).getDay() + 6) % 7;
+  const monthLabel = new Intl.DateTimeFormat("es-EC", {
+    month: "long",
+    year: "numeric",
+    timeZone: "America/Guayaquil"
+  }).format(new Date(year, month, 15, 12));
+  const eventsByDate = new Map();
+  for (const event of calendarEvents) {
+    const events = eventsByDate.get(event.date) || [];
+    events.push(event);
+    eventsByDate.set(event.date, events);
+  }
+  const cells = Array.from({ length: 42 }, (_, index) => {
+    const date = new Date(year, month, index - firstOffset + 1, 12);
+    const dateValue = calendarDateValue(date);
+    const dayEvents = eventsByDate.get(dateValue) || [];
+    const inMonth = date.getMonth() === month;
+    return `<div class="calendar-day ${inMonth ? "" : "is-outside-month"} ${dateValue === ecuadorToday() ? "is-today" : ""}">
+      <button class="calendar-day-number" data-action="add-calendar-event" data-date="${dateValue}" type="button" aria-label="Agregar cita el ${dateValue}">${date.getDate()}</button>
+      <div class="calendar-event-list">${dayEvents.slice(0, 3).map((event) => {
+        const label = `<time>${escapeHtml(event.allDay ? "Todo el día" : event.startTime)}</time><span>${escapeHtml(event.title)}</span>`;
+        return event.managed
+          ? `<button class="calendar-event-chip" data-action="edit-calendar-event" data-id="${escapeHtml(event.id)}" type="button" title="${escapeHtml([event.title, event.client].filter(Boolean).join(" · "))}">${label}</button>`
+          : `<div class="calendar-event-chip is-readonly" title="${escapeHtml([event.title, event.client].filter(Boolean).join(" · "))}">${label}</div>`;
+      }).join("")}${dayEvents.length > 3 ? `<span class="calendar-more">+${dayEvents.length - 3} más</span>` : ""}</div>
+    </div>`;
+  }).join("");
+  return `
+    <div class="page-heading">
+      <div><p class="eyebrow">AGENDA COMPARTIDA · IPE3</p><h1>Calendario</h1><p>Citas sincronizadas con el calendario compartido de IPE3.</p></div>
+      <button class="button button-primary" data-action="new-calendar-event" type="button"><span aria-hidden="true">+</span> Nueva cita</button>
+    </div>
+    <section class="calendar-panel">
+      <div class="calendar-toolbar">
+        <div class="calendar-month-navigation">
+          <button class="icon-button" data-action="calendar-previous" type="button" aria-label="Mes anterior">‹</button>
+          <h2>${escapeHtml(monthLabel)}</h2>
+          <button class="icon-button" data-action="calendar-next" type="button" aria-label="Mes siguiente">›</button>
+          <button class="button button-quiet" data-action="calendar-today" type="button">Hoy</button>
+        </div>
+        <span class="record-count">${calendarEvents.length} cita(s)</span>
+      </div>
+      ${calendarLoading ? '<p class="calendar-notice">Cargando calendario compartido...</p>' : ""}
+      ${calendarError ? `<p class="calendar-notice is-error">${escapeHtml(calendarError)}</p>` : ""}
+      <div class="calendar-grid" role="grid" aria-label="Calendario mensual">
+        ${["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map((day) => `<div class="calendar-weekday" role="columnheader">${day}</div>`).join("")}
+        ${cells}
+      </div>
+    </section>
+  `;
+}
+
+async function loadCalendarEvents() {
+  const requestSequence = ++calendarRequestSequence;
+  const requestedMonth = calendarMonthValue(calendarMonth);
+  calendarLoading = true;
+  calendarError = "";
+  if (activeView === "calendar") render();
+  try {
+    const result = await managementRequest("calendarList", { month: requestedMonth });
+    if (!Array.isArray(result.events)) throw new Error("Apps Script devolvió una lista de citas inválida.");
+    if (requestSequence === calendarRequestSequence) calendarEvents = result.events;
+  } catch (error) {
+    if (requestSequence === calendarRequestSequence) {
+      calendarEvents = [];
+      calendarError = error.message || "No se pudo cargar Google Calendar.";
+    }
+  } finally {
+    if (requestSequence === calendarRequestSequence) {
+      calendarLoading = false;
+      if (activeView === "calendar") render();
+    }
+  }
+}
+
+function openCalendarEventDialog(event = null, date = "") {
+  editingCalendarEventId = event?.id || "";
+  const form = document.querySelector("#calendar-event-form");
+  const clientSelect = document.querySelector("#calendar-event-client");
+  const clients = [...data.clients].sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "es"));
+  clientSelect.innerHTML = `<option value="">Sin cliente</option>${clients.map((client) => `<option value="${escapeHtml(client.name)}">${escapeHtml(client.name)}</option>`).join("")}`;
+  if (event?.client && !clients.some((client) => client.name === event.client)) {
+    clientSelect.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(event.client)}">${escapeHtml(event.client)}</option>`);
+  }
+  document.querySelector("#calendar-event-title").textContent = event ? "Editar cita" : "Nueva cita";
+  form.elements.namedItem("title").value = event?.title || "";
+  form.elements.namedItem("client").value = event?.client || "";
+  form.elements.namedItem("date").value = event?.date || date || ecuadorToday();
+  form.elements.namedItem("startTime").value = event?.startTime || "09:00";
+  form.elements.namedItem("endTime").value = event?.endTime || "10:00";
+  form.elements.namedItem("location").value = event?.location || "";
+  form.elements.namedItem("description").value = event?.description || "";
+  document.querySelector("#delete-calendar-event").hidden = !event;
+  document.querySelector("#calendar-event-overlay").hidden = false;
+  document.body.style.overflow = "hidden";
+  form.elements.namedItem("title").focus();
+}
+
+function closeCalendarEventDialog() {
+  document.querySelector("#calendar-event-overlay").hidden = true;
+  document.body.style.overflow = "";
+  document.querySelector("#calendar-event-form").reset();
+  editingCalendarEventId = "";
+}
+
+async function saveCalendarEvent(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const values = Object.fromEntries(new FormData(form).entries());
+  if (values.endTime <= values.startTime) {
+    notify("La hora de fin debe ser posterior a la hora de inicio.", true);
+    return;
+  }
+  const submitButton = form.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  try {
+    await managementRequest("calendarUpsert", {
+      event: { ...values, id: editingCalendarEventId }
+    });
+    const [year, month] = values.date.split("-").map(Number);
+    calendarMonth = new Date(year, month - 1, 1);
+    closeCalendarEventDialog();
+    await loadCalendarEvents();
+    if (calendarError) notify(`Cita guardada, pero no se pudo actualizar la vista: ${calendarError}`, true);
+    else notify("Cita sincronizada con el calendario compartido de IPE3.");
+  } catch (error) {
+    notify(`No se pudo guardar la cita: ${error.message}`, true);
+  } finally {
+    submitButton.disabled = false;
+  }
+}
+
+async function deleteCalendarEvent() {
+  if (!editingCalendarEventId || !window.confirm("¿Eliminar esta cita del calendario compartido?")) return;
+  const button = document.querySelector("#delete-calendar-event");
+  button.disabled = true;
+  try {
+    await managementRequest("calendarDelete", { id: editingCalendarEventId });
+    closeCalendarEventDialog();
+    await loadCalendarEvents();
+    if (calendarError) notify(`Cita eliminada, pero no se pudo actualizar la vista: ${calendarError}`, true);
+    else notify("Cita eliminada del calendario compartido.");
+  } catch (error) {
+    notify(`No se pudo eliminar la cita: ${error.message}`, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function normalizeContactValue(value) {
+  return String(value || "").trim().toLocaleLowerCase("es").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+function completedWorkCountForClient(client) {
+  const clientName = normalizeContactValue(client.name);
+  if (!clientName) return 0;
+  return data.projects.filter((project) =>
+    project.status === "Completado" && normalizeContactValue(project.client) === clientName
+  ).length;
+}
+
+function normalizeRegistrationDate(value) {
+  const dateValue = String(value || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue)) return "";
+  const date = new Date(`${dateValue}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== dateValue ? "" : dateValue;
+}
+
+function matchesClientFilters(record) {
+  if (clientStatusFilter && record.status !== clientStatusFilter) return false;
+  const businessType = String(record.businessType || "").trim();
+  if (clientBusinessTypeFilter === "__unclassified" && businessType) return false;
+  if (clientBusinessTypeFilter && clientBusinessTypeFilter !== "__unclassified" &&
+      normalizeContactValue(businessType) !== normalizeContactValue(clientBusinessTypeFilter)) return false;
+  const date = normalizeRegistrationDate(record.registrationDate);
+  if (clientDateFromFilter && (!date || date < clientDateFromFilter)) return false;
+  if (clientDateToFilter && (!date || date > clientDateToFilter)) return false;
+  return true;
+}
+
+function planProformaContactUpdates(suggestions) {
+  const updates = [];
+  let reviewCount = 0;
+  for (const suggestion of suggestions) {
+    const exactMatches = data.clients.filter((record) => record.sourcePath === suggestion.sourcePath);
+    const folderMatches = exactMatches.length
+      ? exactMatches
+      : data.clients.filter((record) => normalizeContactValue(record.name) === normalizeContactValue(suggestion.folder));
+    if (folderMatches.length !== 1) {
+      reviewCount += 1;
+      continue;
+    }
+
+    const record = folderMatches[0];
+    const nextRecord = { ...record };
+    const changedFields = [];
+    for (const [field, values] of [["phone", suggestion.phones], ["email", suggestion.emails]]) {
+      if (!values.length) continue;
+      if (values.length !== 1) {
+        reviewCount += 1;
+        continue;
+      }
+      if (String(record[field] || "").trim()) {
+        if (normalizeContactValue(record[field]) !== normalizeContactValue(values[0])) reviewCount += 1;
+        continue;
+      }
+      nextRecord[field] = values[0];
+      changedFields.push(field);
+    }
+    const proformaDates = [...new Set((suggestion.dates || []).map(normalizeRegistrationDate).filter(Boolean))].sort();
+    const oldestProformaDate = proformaDates[0] || "";
+    const currentRegistrationDate = normalizeRegistrationDate(record.registrationDate);
+    if (oldestProformaDate && (!currentRegistrationDate || oldestProformaDate < currentRegistrationDate)) {
+      nextRecord.registrationDate = oldestProformaDate;
+      changedFields.push("registrationDate");
+    }
+    if (changedFields.length) updates.push({ record: nextRecord, fields: changedFields });
+  }
+  return { updates, reviewCount };
+}
+
+async function importProformaContacts() {
+  const button = content.querySelector('[data-action="import-proforma-contacts"]');
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch("/api/proforma-contacts", { cache: "no-store" });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || `El servidor local respondió ${response.status}.`);
+    if (!Array.isArray(result.contacts)) throw new Error("La respuesta local de proformas tiene un formato inesperado.");
+
+    const { updates, reviewCount } = planProformaContactUpdates(result.contacts);
+    const warningCount = Array.isArray(result.warnings) ? result.warnings.length : 0;
+    if (!updates.length) {
+      const message = reviewCount
+        ? `No se actualizó ningún cliente. ${reviewCount} dato(s) requieren revisión manual; no se sobrescribió información.`
+        : "No se encontraron fechas o contactos nuevos para actualizar.";
+      notify(`${message}${warningCount ? ` No se pudieron leer ${warningCount} proforma(s).` : ""}`, Boolean(reviewCount || warningCount));
+      return;
+    }
+    const phoneCount = updates.filter((item) => item.fields.includes("phone")).length;
+    const emailCount = updates.filter((item) => item.fields.includes("email")).length;
+    const dateCount = updates.filter((item) => item.fields.includes("registrationDate")).length;
+    const approved = window.confirm(
+      `Se actualizarán ${updates.length} cliente(s): ${phoneCount} teléfono(s), ${emailCount} correo(s) y ${dateCount} fecha(s) de registro con la proforma más antigua. ` +
+      `${reviewCount} dato(s) diferentes, ambiguos o sin cliente vinculado se dejarán para revisión. ` +
+      `${warningCount} proforma(s) no se pudieron leer. ` +
+      "No se suben los documentos. ¿Continuar?"
+    );
+    if (!approved) return;
+
+    let saved = 0;
+    let failure = "";
+    for (const item of updates) {
+      try {
+        await managementRequest("upsert", { module: "clients", record: item.record });
+        saved += 1;
+      } catch (error) {
+        failure = error.message || "No se pudo guardar un contacto.";
+        break;
+      }
+    }
+    if (saved) {
+      try {
+        const refreshed = await managementRequest("bootstrap");
+        data = normalizeRemoteData(refreshed.records);
+        render(document.querySelector("#record-search")?.value || "");
+      } catch (error) {
+        notify(`Se guardaron ${saved} clientes, pero no se pudo actualizar la vista: ${error.message}`, true);
+        return;
+      }
+    }
+    if (failure) {
+      notify(`Se guardaron ${saved} de ${updates.length} clientes. Error: ${failure}`, true);
+    } else {
+      notify(`Clientes actualizados: ${saved}. Fechas de registro añadidas o corregidas: ${dateCount}. ${reviewCount} dato(s) quedaron para revisión.${warningCount ? ` No se pudieron leer ${warningCount} proforma(s).` : ""}`, Boolean(reviewCount || warningCount));
+    }
+  } catch (error) {
+    notify(`No se pudieron leer o guardar los contactos de las proformas: ${error.message}`, true);
+  } finally {
+    const currentButton = content.querySelector('[data-action="import-proforma-contacts"]');
+    if (currentButton) currentButton.disabled = false;
+  }
+}
+
+function planProductCatalogImport(sourceProducts, duplicatePriceConflicts = []) {
+  const existingByCode = new Map(
+    data.products
+      .filter((record) => record.code)
+      .map((record) => [normalizeContactValue(record.code), record])
+  );
+  const conflictingCodes = new Set(
+    duplicatePriceConflicts
+      .map((conflict) => normalizeContactValue(conflict.code))
+      .filter(Boolean)
+  );
+  const planned = [];
+  let reviewCount = 0;
+  let existingCount = 0;
+  for (const product of sourceProducts) {
+    if (isManuallyVerifiedProduct(product)) {
+      existingCount += 1;
+      continue;
+    }
+    const code = String(product.code || "").trim();
+    const distributorPrice = Number(product.distributorPrice);
+    if (
+      !code ||
+      !Number.isFinite(distributorPrice) ||
+      distributorPrice <= 0 ||
+      product.reviewRequired ||
+      conflictingCodes.has(normalizeContactValue(code))
+    ) {
+      reviewCount += 1;
+      continue;
+    }
+    const existing = existingByCode.get(normalizeContactValue(code));
+    if (existing) {
+      if (Number(existing.distributorPrice) !== distributorPrice) reviewCount += 1;
+      else existingCount += 1;
+      continue;
+    }
+    planned.push({
+      id: product.id,
+      code,
+      name: product.name,
+      category: product.category,
+      distributorPrice,
+      salePrice: Math.round(distributorPrice * 1.3 * 100) / 100,
+      sourcePath: product.sourcePath,
+      notes: "Precio antes de IVA; venta calculada con 30% sobre el costo distribuidor."
+    });
+    existingByCode.set(normalizeContactValue(code), planned[planned.length - 1]);
+  }
+  return { planned, reviewCount, existingCount };
+}
+
+function isManuallyVerifiedProduct(product) {
+  return data.products.some((record) =>
+    record.id === product.id && /precio verificado manualmente/i.test(String(record.notes || ""))
+  );
+}
+
+function productSourceUrl(sourcePath) {
+  const value = String(sourcePath || "");
+  const page = value.match(/#p(\d+)$/)?.[1];
+  const path = value.replace(/#p\d+$/, "");
+  if (!path.startsWith("PRECIOS DISTRIBUIDORES/") || !/\.(?:pdf|jpe?g|png)$/i.test(path)) return "";
+  return `/api/product-source?path=${encodeURIComponent(path)}${page ? `#page=${page}` : ""}`;
+}
+
+function isLocalCatalogRuntime() {
+  return ["localhost", "127.0.0.1"].includes(location.hostname);
+}
+
+function renderProductOverview() {
+  const plan = localProductCatalog
+    ? planProductCatalogImport(localProductCatalog.products, localProductCatalog.duplicatePriceConflicts || [])
+    : null;
+  const localCount = localProductCatalog
+    ? localProductCatalog.products.length
+    : localProductCatalogLoading ? "…" : "—";
+  const issue = localProductCatalogError
+    ? `<p class="product-catalog-alert" role="status">${escapeHtml(localProductCatalogError)}</p>`
+    : !isLocalCatalogRuntime()
+      ? '<p class="product-catalog-alert" role="status">La lectura OCR y las fichas fuente están disponibles únicamente en la computadora que tiene los archivos.</p>'
+      : "";
+
+  return `
+    <section class="product-overview stats-grid" aria-label="Estado del catálogo de productos">
+      <article class="stat-card"><div class="stat-top"><span>En Google Sheets</span><span class="stat-icon">▣</span></div><strong class="stat-value">${data.products.length}</strong><span class="stat-hint">Productos aprobados y compartidos</span></article>
+      <article class="stat-card"><div class="stat-top"><span>Detectados localmente</span><span class="stat-icon">⌕</span></div><strong class="stat-value">${localCount}</strong><span class="stat-hint">Fichas Tecnoglobal leídas en esta computadora</span></article>
+      <article class="stat-card"><div class="stat-top"><span>Listos para importar</span><span class="stat-icon">✓</span></div><strong class="stat-value">${plan ? plan.planned.length : "—"}</strong><span class="stat-hint">Código y precio de alta confianza</span></article>
+      <article class="stat-card"><div class="stat-top"><span>Revisión manual</span><span class="stat-icon">!</span></div><strong class="stat-value">${plan ? plan.reviewCount : "—"}</strong><span class="stat-hint">${localProductCatalog?.duplicatePriceConflicts.length ?? 0} códigos con precios discrepantes</span></article>
+    </section>
+    ${issue}`;
+}
+
+function needsProductReview(product, conflictCodes, existingByCode) {
+  const code = normalizeContactValue(product.code);
+  const price = Number(product.distributorPrice);
+  const existing = existingByCode.get(code);
+  return product.reviewRequired ||
+    !code ||
+    !Number.isFinite(price) ||
+    price <= 0 ||
+    conflictCodes.has(code) ||
+    (existing && Number(existing.distributorPrice) !== price);
+}
+
+function renderProductReview() {
+  if (!productReviewState) return "";
+
+  const conflictByCode = new Map(
+    productReviewState.duplicatePriceConflicts
+      .map((conflict) => [normalizeContactValue(conflict.code), conflict])
+  );
+  const conflictCodes = new Set(conflictByCode.keys());
+  const existingByCode = new Map(
+    data.products
+      .filter((record) => record.code)
+      .map((record) => [normalizeContactValue(record.code), record])
+  );
+  const candidates = productReviewState.products.filter((product) => {
+    if (productReviewSelectedId && product.id !== productReviewSelectedId) return false;
+    if (isManuallyVerifiedProduct(product)) return false;
+    if (!needsProductReview(product, conflictCodes, existingByCode)) return false;
+    if (!productReviewQuery.trim()) return true;
+    const query = productReviewQuery.trim().toLocaleLowerCase("es");
+    return [product.name, product.code, product.category, product.sourcePath, product.ocrText]
+      .some((value) => String(value || "").toLocaleLowerCase("es").includes(query));
+  });
+  const visible = candidates.slice(0, productReviewState.limit);
+
+  return `
+    <section class="product-review">
+      <div class="product-review-heading">
+        <div><p class="eyebrow">VALIDACIÓN LOCAL</p><h2>Revisión de precios OCR</h2>
+        <p>${candidates.length} candidato(s) requieren verificación antes de agregarse al catálogo. Los archivos originales permanecen en esta computadora.</p></div>
+        <input class="search-input product-review-search" id="product-review-search" type="search" placeholder="Buscar por código, categoría o archivo..." aria-label="Buscar candidatos para revisión" value="${escapeHtml(productReviewQuery)}">
+      </div>
+      ${productReviewState.warnings.length ? `<p class="product-review-warning">${productReviewState.warnings.length} archivo(s) no pudieron procesarse; no se usarán para importar precios.</p>` : ""}
+      <div class="product-review-list">
+        ${visible.length ? visible.map((product) => {
+          const edits = productReviewState.edits[product.id] || {};
+          const code = normalizeContactValue(product.code);
+          const conflict = conflictByCode.get(code);
+          const existing = existingByCode.get(code);
+          const sources = [...new Set([product.sourcePath, ...(conflict?.sources || [])].filter(Boolean))];
+          const sourceLinks = sources.map((source) => {
+            const href = productSourceUrl(source);
+            return href
+              ? `<a class="text-button" href="${escapeHtml(href)}" target="_blank" rel="noopener">Abrir ${escapeHtml(source)}</a>`
+              : "";
+          }).filter(Boolean).join("");
+          const duplicateNote = conflict
+            ? `Se detectaron precios distintos (${conflict.prices.map((price) => currency(price)).join(" y ")}). Comprueba las fichas antes de aprobar.`
+            : existing
+              ? `El código ya existe en ALMA con costo ${currency(existing.distributorPrice)}; no se agregará un duplicado.`
+              : "";
+          return `
+            <article class="product-review-card" data-review-card data-review-id="${escapeHtml(product.id)}">
+              <div class="product-review-card-heading">
+                <strong>Precio detectado: ${escapeHtml(currency(product.distributorPrice))}</strong>
+                <span class="status-badge" data-status="Por revisar">${escapeHtml(product.ocrConfidence ? `Confianza OCR ${Math.round(product.ocrConfidence * 100)}%` : "Requiere revisión")}</span>
+              </div>
+              ${duplicateNote ? `<p class="product-review-warning">${escapeHtml(duplicateNote)}</p>` : ""}
+              <div class="product-review-fields">
+                <label>Nombre<input class="field-control" data-product-field="name" value="${escapeHtml(edits.name ?? product.name)}"></label>
+                <label>Código / modelo<input class="field-control" data-product-field="code" value="${escapeHtml(edits.code ?? product.code)}"></label>
+                <label>Categoría<input class="field-control" data-product-field="category" value="${escapeHtml(edits.category ?? product.category)}"></label>
+                <label>Costo distribuidor (USD)<input class="field-control" data-product-field="distributorPrice" type="number" min="0.01" step="0.01" inputmode="decimal" value="${escapeHtml(edits.distributorPrice ?? product.distributorPrice)}"></label>
+              </div>
+              <div class="product-review-source">
+                <div>${sourceLinks || "<span>Ficha fuente no disponible.</span>"}</div>
+                <small>Texto OCR: ${escapeHtml(product.ocrText || "sin lectura adicional")}</small>
+              </div>
+              <button class="button button-primary" data-action="approve-reviewed-product" type="button">Aprobar e importar · venta ${escapeHtml(currency(Number(edits.distributorPrice ?? product.distributorPrice) * 1.3))} antes de IVA</button>
+            </article>`;
+        }).join("") : `<p class="product-review-empty">${productReviewQuery ? "No hay candidatos que coincidan con la búsqueda." : "No quedan candidatos pendientes de revisión."}</p>`}
+      </div>
+      ${candidates.length > visible.length ? `<button class="button button-quiet product-review-more" data-action="product-review-more" type="button">Mostrar 30 más (${visible.length} de ${candidates.length})</button>` : ""}
+    </section>`;
+}
+
+function renderLocalProductCatalog() {
+  if (!localProductCatalog) {
+    const message = localProductCatalogLoading
+      ? "Cargando los productos detectados en esta computadora…"
+      : localProductCatalogError || "El catálogo OCR local está disponible en la computadora que contiene las fichas de precios.";
+    return `<section class="local-product-catalog"><p class="product-catalog-alert" role="status">${escapeHtml(message)}</p></section>`;
+  }
+
+  const conflictCodes = new Set(
+    (localProductCatalog.duplicatePriceConflicts || [])
+      .map((conflict) => normalizeContactValue(conflict.code))
+      .filter(Boolean)
+  );
+  const existingByCode = new Map(
+    data.products
+      .filter((record) => record.code)
+      .map((record) => [normalizeContactValue(record.code), record])
+  );
+  const existingById = new Map(data.products.map((record) => [record.id, record]));
+  const query = localProductQuery.trim().toLocaleLowerCase("es");
+  const products = localProductCatalog.products.filter((product) => {
+    if (!query) return true;
+    return [product.name, product.code, product.category, product.sourcePath]
+      .some((value) => String(value || "").toLocaleLowerCase("es").includes(query));
+  });
+  const visible = products.slice(0, localProductLimit);
+
+  return `
+    <section class="local-product-catalog">
+      <div class="local-product-toolbar">
+        <div><h2>Catálogo OCR local</h2><p>${products.length.toLocaleString("es")} de ${localProductCatalog.products.length.toLocaleString("es")} productos encontrados</p></div>
+        <input class="search-input local-product-search" id="local-product-search" type="search" placeholder="Buscar nombre, código o categoría..." aria-label="Buscar en el catálogo OCR local" value="${escapeHtml(localProductQuery)}">
+      </div>
+      <div class="table-wrap">
+        <table class="records-table local-product-table">
+          <thead><tr><th scope="col">Producto / código</th><th scope="col">Categoría</th><th scope="col">Costo distribuidor</th><th scope="col">Venta antes de IVA</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>
+          <tbody>
+            ${visible.length ? visible.map((product) => {
+              const code = normalizeContactValue(product.code);
+              const existing = existingByCode.get(code) || existingById.get(product.id);
+              const review = needsProductReview(product, conflictCodes, existingByCode);
+              const status = existing
+                ? Number(existing.distributorPrice) === Number(product.distributorPrice) ? "En Sheets" : "Diferencia en Sheets"
+                : review ? "Por revisar" : "Listo para importar";
+              const sourceUrl = productSourceUrl(product.sourcePath);
+              const action = existing
+                ? Number(existing.distributorPrice) !== Number(product.distributorPrice)
+                  ? `<button class="text-button" data-action="edit" data-id="${escapeHtml(existing.id)}" type="button">Editar</button>`
+                  : ""
+                : review
+                  ? `<button class="text-button" data-action="focus-product-review" data-id="${escapeHtml(product.id)}" type="button">Revisar</button>`
+                  : "";
+              return `<tr>
+                <td class="primary-cell">${escapeHtml(product.name || "Producto sin nombre")}<span class="cell-secondary">${escapeHtml(product.code || "Sin código detectado")}</span></td>
+                <td>${escapeHtml(product.category || "—")}</td>
+                <td>${escapeHtml(currency(product.distributorPrice))}</td>
+                <td>${escapeHtml(currency(Number(product.distributorPrice) * 1.3))}</td>
+                <td><span class="status-badge" data-status="${review && !existing ? "Por revisar" : status === "Listo para importar" || status === "En Sheets" ? "Activo" : "En revisión"}">${escapeHtml(status)}</span></td>
+                <td><div class="row-actions">${sourceUrl ? `<a class="text-button" href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener">Ficha</a>` : ""}${action}</div></td>
+              </tr>`;
+            }).join("") : `<tr><td class="table-empty" colspan="6">${query ? "No hay productos que coincidan con la búsqueda." : "El catálogo local no contiene productos."}</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+      ${products.length > visible.length ? `<button class="button button-quiet local-product-more" data-action="local-product-more" type="button">Mostrar 50 más (${visible.length} de ${products.length})</button>` : ""}
+    </section>`;
+}
+
+function renderProductWorkspace() {
+  const plan = localProductCatalog
+    ? planProductCatalogImport(localProductCatalog.products, localProductCatalog.duplicatePriceConflicts || [])
+    : null;
+  const localCount = localProductCatalog?.products.length ?? "—";
+  const reviewCount = plan ? plan.reviewCount : "—";
+
+  return `
+    <section class="product-workspace" aria-label="Catálogo local y revisión">
+      <div class="product-catalog-tabs">
+        <button class="product-catalog-tab ${productCatalogTab === "local" ? "is-active" : ""}" data-action="show-local-products" type="button" aria-pressed="${productCatalogTab === "local"}">Catálogo local <span>${localCount}</span></button>
+        <button class="product-catalog-tab ${productCatalogTab === "review" ? "is-active" : ""}" data-action="show-product-review" type="button" aria-pressed="${productCatalogTab === "review"}"${productReviewState ? "" : " disabled"}>Revisión manual <span>${reviewCount}</span></button>
+      </div>
+      ${productCatalogTab === "review" ? renderProductReview() : renderLocalProductCatalog()}
+    </section>`;
+}
+
+async function loadLocalProductCatalog(force = false) {
+  if (!isLocalCatalogRuntime() || localProductCatalogLoading || (localProductCatalog && !force)) return;
+  localProductCatalogLoading = true;
+  localProductCatalogError = "";
+  if (activeView === "dashboard" || activeView === "products") render(document.querySelector("#record-search")?.value || "");
+  try {
+    const response = await fetch("/api/product-catalog", { cache: "no-store" });
+    const result = await response.json();
+    if (!response.ok) {
+      const message = response.status === 404
+        ? "El servidor local está desactualizado. Reinicia ALMA con python3 server.py y vuelve a cargar."
+        : result.error || `El servidor local respondió ${response.status}.`;
+      throw new Error(message);
+    }
+    if (!Array.isArray(result.products)) throw new Error("La respuesta del catálogo de productos tiene un formato inesperado.");
+    localProductCatalog = {
+      ...result,
+      duplicatePriceConflicts: Array.isArray(result.duplicatePriceConflicts) ? result.duplicatePriceConflicts : []
+    };
+    productReviewState = {
+      products: localProductCatalog.products,
+      duplicatePriceConflicts: localProductCatalog.duplicatePriceConflicts,
+      warnings: Array.isArray(result.warnings) ? result.warnings : [],
+      limit: 30,
+      edits: {}
+    };
+    productReviewQuery = "";
+    localProductCatalogError = "";
+  } catch (error) {
+    localProductCatalogError = error.message || "No se pudo cargar el catálogo OCR local.";
+    if (force) notify(`No se pudo cargar el catálogo local: ${localProductCatalogError}`, true);
+  } finally {
+    localProductCatalogLoading = false;
+    if (activeView === "dashboard" || activeView === "products") render(document.querySelector("#record-search")?.value || "");
+  }
+}
+
+async function approveReviewedProduct(button) {
+  const card = button.closest("[data-review-card]");
+  const product = productReviewState?.products.find((item) => item.id === card?.dataset.reviewId);
+  if (!product || !card) return;
+  const values = Object.fromEntries(
+    [...card.querySelectorAll("[data-product-field]")].map((field) => [field.dataset.productField, field.value.trim()])
+  );
+  const price = Number(values.distributorPrice);
+  if (!values.name || !values.category || !Number.isFinite(price) || price <= 0) {
+    notify("Completa el nombre, la categoría y un precio distribuidor válido.", true);
+    return;
+  }
+  const code = normalizeContactValue(values.code);
+  if (code && data.products.some((record) => normalizeContactValue(record.code) === code)) {
+    notify("Ese código ya existe en Productos. Edita el registro existente para evitar duplicados.", true);
+    return;
+  }
+  if (!window.confirm(
+    `Confirma que revisaste la ficha original: ${values.name}, costo ${currency(price)}. ` +
+    `Se guardará un precio de venta de ${currency(price * 1.3)} antes de IVA. ¿Aprobar?`
+  )) return;
+
+  button.disabled = true;
+  try {
+    const record = {
+      id: product.id,
+      name: values.name,
+      code: values.code,
+      category: values.category,
+      distributorPrice: price,
+      salePrice: Math.round(price * 1.3 * 100) / 100,
+      sourcePath: product.sourcePath,
+      notes: "Precio verificado manualmente en la ficha original; antes de IVA."
+    };
+    await managementRequest("importProducts", { products: [record] });
+    productReviewState.products = productReviewState.products.filter((item) => item.id !== product.id);
+    delete productReviewState.edits[product.id];
+    try {
+      const refreshed = await managementRequest("bootstrap");
+      data = normalizeRemoteData(refreshed.records);
+    } catch (error) {
+      render(document.querySelector("#record-search")?.value || "");
+      notify(`Producto guardado, pero no se pudo actualizar la vista: ${error.message}`, true);
+      return;
+    }
+    render(document.querySelector("#record-search")?.value || "");
+    notify("Producto revisado y agregado al catálogo.");
+  } catch (error) {
+    button.disabled = false;
+    notify(`No se pudo guardar el producto revisado: ${error.message}`, true);
+  }
+}
+
+async function importProductCatalog() {
+  const button = content.querySelector('[data-action="import-product-catalog"]');
+  if (button) button.disabled = true;
+  let importedCount = 0;
+  try {
+    const response = await fetch("/api/product-catalog", { cache: "no-store" });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || `El servidor local respondió ${response.status}.`);
+    if (!Array.isArray(result.products)) throw new Error("La respuesta del catálogo de productos tiene un formato inesperado.");
+
+    const conflictCount = Array.isArray(result.duplicatePriceConflicts) ? result.duplicatePriceConflicts.length : 0;
+    const { planned, reviewCount, existingCount } = planProductCatalogImport(
+      result.products,
+      Array.isArray(result.duplicatePriceConflicts) ? result.duplicatePriceConflicts : []
+    );
+    const warningCount = Array.isArray(result.warnings) ? result.warnings.length : 0;
+    if (!planned.length) {
+      notify(
+        `No hay productos listos para importar. ${existingCount} ya estaban cargados; ${reviewCount} candidato(s) y ${conflictCount} conflicto(s) requieren revisión. ${warningCount} archivo(s) tuvieron errores.`,
+        Boolean(reviewCount || conflictCount || warningCount)
+      );
+      return;
+    }
+    const approved = window.confirm(
+      `Se agregarán ${planned.length} producto(s) con código y precio legibles. ` +
+      `${existingCount} ya existen; ${reviewCount} candidato(s) y ${conflictCount} conflicto(s) requieren revisión y no se importarán. ` +
+      `El precio de venta será el costo distribuidor × 1,30, antes de IVA. ` +
+      `${warningCount} archivo(s) tuvieron errores de lectura. ¿Continuar?`
+    );
+    if (!approved) return;
+
+    for (let offset = 0; offset < planned.length; offset += 1000) {
+      const imported = await managementRequest("importProducts", { products: planned.slice(offset, offset + 1000) });
+      importedCount += Number(imported.imported) || 0;
+    }
+    const refreshed = await managementRequest("bootstrap");
+    data = normalizeRemoteData(refreshed.records);
+    render(document.querySelector("#record-search")?.value || "");
+    notify(`Catálogo actualizado: ${importedCount} producto(s) agregados. Revisa los datos OCR marcados para revisión.`);
+  } catch (error) {
+    if (importedCount) {
+      let refreshError = "";
+      try {
+        const refreshed = await managementRequest("bootstrap");
+        data = normalizeRemoteData(refreshed.records);
+        render(document.querySelector("#record-search")?.value || "");
+      } catch (refreshFailure) {
+        refreshError = ` Tampoco se pudo actualizar la vista: ${refreshFailure.message}.`;
+      }
+      notify(
+        `Se guardaron ${importedCount} producto(s), pero el proceso no terminó: ${error.message}.${refreshError}`,
+        true
+      );
+    } else {
+      notify(
+        `No se pudo importar el catálogo: ${error.message}. Si Apps Script aún no reconoce Productos, publica la versión actualizada de Code.gs.`,
+        true
+      );
+    }
+  } finally {
+    const currentButton = content.querySelector('[data-action="import-product-catalog"]');
+    if (currentButton) currentButton.disabled = false;
+  }
+}
+
+function formatFileSize(bytes) {
+  if (!Number.isFinite(bytes)) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function renderDocuments() {
+  if (companyCatalogError) {
+    return `
+      <div class="page-heading"><div><p class="eyebrow">ARCHIVO LOCAL</p><h1>Documentos</h1><p>El catálogo lee los nombres y tamaños de los archivos originales, sin copiarlos ni modificarlos.</p></div></div>
+      <section class="error-screen"><h2>No se pudo leer la carpeta IPE3</h2><p>${escapeHtml(companyCatalogError)}</p><p>Inicia la aplicación con <code>python3 server.py</code> desde la carpeta ALMA AI.</p></section>`;
+  }
+  if (!companyCatalog) {
+    return `<div class="page-heading"><div><p class="eyebrow">ARCHIVO LOCAL</p><h1>Documentos</h1><p>Conectando con la carpeta de la empresa...</p></div></div>`;
+  }
+
+  const query = documentQuery.trim().toLocaleLowerCase("es");
+  const documents = companyCatalog.documents.filter((item) => {
+    const matchesQuery = !query || `${item.name} ${item.folder} ${item.section} ${item.extension}`.toLocaleLowerCase("es").includes(query);
+    return matchesQuery && (!documentSection || item.section === documentSection);
+  });
+  const visibleDocuments = documents.slice(0, documentLimit);
+  const importedClients = data.clients.filter((record) => record.sourcePath).length;
+  const importedProjects = data.projects.filter((record) => record.sourcePath).length;
+  const sections = companyCatalog.sections.map((section) => `<option value="${escapeHtml(section.name)}" ${documentSection === section.name ? "selected" : ""}>${escapeHtml(section.name)} (${section.count})</option>`).join("");
+
+  return `
+    <div class="page-heading">
+      <div><p class="eyebrow">ARCHIVO LOCAL</p><h1>Documentos de IPE3</h1><p>Consulta los archivos de la carpeta original y ubica propuestas, informes y material técnico.</p></div>
+    </div>
+    <div class="privacy-banner"><span class="privacy-icon" aria-hidden="true">◇</span><div><strong>Solo lectura en esta computadora.</strong> Los archivos permanecen en su carpeta original. No se listan ni sirven elementos de <code>CREDENCIALES</code> ni documentos cuyo nombre indica claves o códigos de acceso.</div></div>
+    <section class="document-stats" aria-label="Resumen de documentos">
+      <article class="stat-card"><div class="stat-top"><span>Archivos disponibles</span><span class="stat-icon">▣</span></div><strong class="stat-value">${companyCatalog.documentCount}</strong><span class="stat-hint">PDF, Office e imágenes</span></article>
+      <article class="stat-card"><div class="stat-top"><span>Carpetas de clientes</span><span class="stat-icon">◉</span></div><strong class="stat-value">${companyCatalog.clients.length}</strong><span class="stat-hint">${importedClients} cargados en Clientes</span></article>
+      <article class="stat-card"><div class="stat-top"><span>Carpetas de proyectos</span><span class="stat-icon">▦</span></div><strong class="stat-value">${companyCatalog.projects.length}</strong><span class="stat-hint">${importedProjects} cargados en Proyectos</span></article>
+    </section>
+    <section class="document-panel">
+      <div class="table-toolbar document-toolbar">
+        <input class="search-input" id="document-search" type="search" placeholder="Buscar por nombre o carpeta..." aria-label="Buscar documentos" value="${escapeHtml(documentQuery)}">
+        <select class="search-input section-select" id="document-section-filter" aria-label="Filtrar por carpeta">
+          <option value="">Todas las carpetas (${companyCatalog.documentCount})</option>${sections}
+        </select>
+        <span class="record-count">${documents.length} archivos</span>
+      </div>
+      <div class="table-wrap">
+        <table class="records-table document-table">
+          <thead><tr><th scope="col">Archivo</th><th scope="col">Carpeta</th><th scope="col">Tipo</th><th scope="col">Tamaño</th><th scope="col">Acceso</th></tr></thead>
+          <tbody>
+            ${visibleDocuments.length ? visibleDocuments.map((item) => `<tr><td class="primary-cell">${escapeHtml(item.name)}</td><td>${escapeHtml(item.folder)}</td><td><span class="section-chip">${escapeHtml(item.extension)}</span></td><td>${formatFileSize(item.size)}</td><td><a class="text-button document-open" href="/api/file?path=${encodeURIComponent(item.path)}" target="_blank" rel="noopener noreferrer">${["PDF", "JPG", "JPEG", "PNG", "GIF", "WEBP", "MP4"].includes(item.extension) ? "Abrir" : "Descargar"}</a></td></tr>`).join("") : `<tr><td class="table-empty" colspan="5">${query ? "No se encontraron archivos con esa búsqueda." : "No hay archivos en esta carpeta."}</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+      ${documents.length > visibleDocuments.length ? `<div class="document-more"><span>Mostrando ${visibleDocuments.length} de ${documents.length}</span><button class="button button-quiet" data-action="more-documents" type="button">Mostrar más</button></div>` : ""}
+      <p class="document-footnote">Los nombres de carpetas de Clientes y Proyectos se copiaron como registros “Por revisar”. No se extrajeron montos, datos personales ni estados de cotizaciones desde los documentos.</p>
+    </section>`;
+}
+
+function importDirectoryRecords(catalog) {
+  return managementRequest("importDirectories", {
+    clients: catalog.clients,
+    projects: catalog.projects
+  });
+}
+
+async function loadCompanyCatalog() {
+  try {
+    const response = await fetch("/api/catalog", { cache: "no-store" });
+    const catalog = await response.json();
+    if (!response.ok) throw new Error(catalog.error || `El servidor respondió ${response.status}.`);
+    if (!Array.isArray(catalog.documents) || !Array.isArray(catalog.clients) || !Array.isArray(catalog.projects)) {
+      throw new Error("La respuesta del catálogo tiene un formato inesperado.");
+    }
+    companyCatalog = catalog;
+    companyCatalogError = "";
+    render();
+    try {
+      const imported = await importDirectoryRecords(catalog);
+      if (!currentUser) return;
+      data = normalizeRemoteData(imported.records || (await managementRequest("bootstrap")).records);
+      if (imported.imported) {
+        notify(`Carpetas importadas: ${imported.imported.clients} clientes y ${imported.imported.projects} proyectos. Revisa los registros “Por revisar”.`);
+      }
+      render();
+    } catch (error) {
+      notify(`No se sincronizaron los nombres de carpetas: ${error.message}`, true);
+    }
+  } catch (error) {
+    companyCatalogError = error.message || "No fue posible conectarse con la carpeta local.";
+    if (activeView === "documents") render();
+  }
+}
+
+function render(query = "") {
+  document.querySelector("#current-section").textContent = NAV_LABELS[activeView];
+  document.querySelectorAll(".nav-item").forEach((item) => {
+    const selected = item.dataset.view === activeView;
+    item.classList.toggle("is-active", selected);
+    if (selected) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
+  });
+  content.innerHTML = activeView === "dashboard"
+    ? renderDashboard()
+    : activeView === "calendar"
+      ? renderCalendar()
+    : activeView === "documents"
+      ? renderDocuments()
+      : renderModule(activeView, query);
+  document.querySelector("#add-button").hidden = ["dashboard", "documents", "calendar"].includes(activeView);
+  sidebar.classList.remove("is-open");
+  document.querySelector("#menu-button").setAttribute("aria-expanded", "false");
+}
+
+function openModal(record = null) {
+  const module = MODULES[activeView];
+  if (!module) {
+    activeView = "clients";
+    render();
+  }
+  const currentModule = MODULES[activeView];
+  editingRecordId = record?.id || null;
+  document.querySelector("#modal-title").textContent = record ? `Editar ${currentModule.singular}` : `Nuevo ${currentModule.singular}`;
+  formFields.innerHTML = currentModule.fields.map((field) => {
+    const id = `field-${field.key}`;
+    const value = record?.[field.key] ?? (field.type === "date" && field.key === "date" ? new Date().toISOString().slice(0, 10) : "");
+    let control;
+    if (field.type === "select") {
+      control = `<select class="field-control" id="${id}" name="${field.key}" ${field.required ? "required" : ""}><option value="">Selecciona...</option>${field.options.map((option) => `<option value="${escapeHtml(option)}" ${value === option ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select>`;
+    } else if (field.type === "textarea") {
+      control = `<textarea class="field-control" id="${id}" name="${field.key}" rows="3">${escapeHtml(value)}</textarea>`;
+    } else {
+      const codePattern = field.key === "code" ? 'pattern="[A-Za-z0-9._-]{1,100}" title="Usa letras, números, punto, guion o guion bajo."' : "";
+      control = `<input class="field-control" id="${id}" name="${field.key}" type="${field.type || "text"}" value="${escapeHtml(value)}" ${field.options ? `list="${id}-options"` : ""} ${field.maxLength ? `maxlength="${field.maxLength}"` : ""} ${field.required ? "required" : ""} ${field.min ? `min="${field.min}"` : ""} ${field.step ? `step="${field.step}"` : ""} ${field.type === "number" ? 'inputmode="decimal"' : ""} ${codePattern}>${field.options ? `<datalist id="${id}-options">${field.options.map((option) => `<option value="${escapeHtml(option)}">`).join("")}</datalist>` : ""}`;
+    }
+    return `<div class="form-field ${field.full ? "full-width" : ""}"><label for="${id}">${escapeHtml(field.label)}${field.required ? " *" : ""}</label>${control}</div>`;
+  }).join("");
+  modalOverlay.hidden = false;
+  document.body.style.overflow = "hidden";
+  formFields.querySelector("input, select, textarea")?.focus();
+}
+
+function closeModal() {
+  modalOverlay.hidden = true;
+  document.body.style.overflow = "";
+  editingRecordId = null;
+  recordForm.reset();
+}
+
+function newId() {
+  return typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function animateRecordRow(recordId, className) {
+  const row = Array.from(content.querySelectorAll("tbody tr[data-record-id]"))
+    .find((item) => item.dataset.recordId === recordId);
+  if (!row) return;
+  row.classList.remove(className);
+  void row.offsetWidth;
+  row.classList.add(className);
+  row.addEventListener("animationend", () => row.classList.remove(className), { once: true });
+}
+
+async function handleSubmit(event) {
+  event.preventDefault();
+  if (recordForm.dataset.saving === "true") return;
+  const submitButton = recordForm.querySelector('button[type="submit"]');
+  const originalButtonContent = submitButton.innerHTML;
+  const moduleKey = activeView;
+  recordForm.dataset.saving = "true";
+  submitButton.disabled = true;
+  submitButton.innerHTML = '<span class="button-spinner" aria-hidden="true"></span><span>Guardando...</span>';
+  try {
+    const formValues = Object.fromEntries(new FormData(recordForm).entries());
+    const existing = editingRecordId ? data[moduleKey].find((record) => record.id === editingRecordId) : null;
+    const record = { ...existing, ...formValues, id: existing?.id || newId(), createdAt: existing?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() };
+    if (moduleKey === "products") {
+      record.salePrice = Math.round(Number(record.distributorPrice) * 1.3 * 100) / 100;
+    }
+    const result = await managementRequest("upsert", { module: moduleKey, record });
+    const savedRecord = result.record || {
+      ...record,
+      ...(moduleKey === "quotes" ? { id: record.code || record.id } : {})
+    };
+    const recordIndex = data[moduleKey].findIndex((item) => item.id === (existing?.id || savedRecord.id));
+    if (recordIndex >= 0) data[moduleKey][recordIndex] = savedRecord;
+    else data[moduleKey].unshift(savedRecord);
+    const query = document.querySelector("#record-search")?.value || "";
+    closeModal();
+    render(query);
+    animateRecordRow(savedRecord.id, "is-saved");
+    notify(existing ? "Cambios guardados." : "Registro guardado.");
+  } catch (error) {
+    notify(error.message, true);
+  } finally {
+    delete recordForm.dataset.saving;
+    submitButton.innerHTML = originalButtonContent;
+    submitButton.disabled = false;
+  }
+}
+
+async function deleteRecord(id, button) {
+  if (activeView === "quotes") {
+    notify("Las cotizaciones recibidas se conservan como historial; cambia su estado en lugar de eliminarlas.", true);
+    return;
+  }
+  const record = data[activeView].find((item) => item.id === id);
+  if (!record || !window.confirm(`¿Eliminar este registro de ${MODULES[activeView].label.toLocaleLowerCase("es")}? Esta acción no se puede deshacer.`)) return;
+  const originalButtonContent = button.innerHTML;
+  const originalAriaLabel = button.getAttribute("aria-label");
+  button.disabled = true;
+  button.setAttribute("aria-label", "Eliminando registro");
+  button.innerHTML = '<span class="button-spinner" aria-hidden="true"></span>';
+  try {
+    await managementRequest("delete", { module: activeView, id });
+    data[activeView] = data[activeView].filter((item) => item.id !== id);
+    render(document.querySelector("#record-search")?.value || "");
+    notify("Registro eliminado.");
+  } catch (error) {
+    notify(error.message, true);
+  } finally {
+    button.innerHTML = originalButtonContent;
+    button.disabled = false;
+    if (originalAriaLabel === null) button.removeAttribute("aria-label");
+    else button.setAttribute("aria-label", originalAriaLabel);
+  }
+}
+
+function exportBackup() {
+  const payload = { format: "ipe3-alma-backup", version: 1, exportedAt: new Date().toISOString(), data };
+  const file = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `ipe3-alma-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+  notify("Respaldo descargado. Guárdalo en un lugar privado.");
+}
+
+function importBackup(file) {
+  const reader = new FileReader();
+  reader.addEventListener("load", () => {
+    try {
+      const backup = JSON.parse(String(reader.result));
+      const keys = Object.keys(MODULES);
+      const requiredKeys = keys.filter((key) => key !== "products");
+      if (
+        backup?.format !== "ipe3-alma-backup" ||
+        backup?.version !== 1 ||
+        !backup.data ||
+        requiredKeys.some((key) => !Array.isArray(backup.data[key])) ||
+        (backup.data.products != null && !Array.isArray(backup.data.products))
+      ) {
+        throw new Error("El archivo no tiene el formato de respaldo de ALMA AI.");
+      }
+      if (!window.confirm("Se combinarán los registros del archivo por ID en el espacio compartido. ¿Deseas continuar?")) return;
+      const records = Object.fromEntries(keys.map((key) => [key, backup.data[key] || []]));
+      managementRequest("restore", { records }).then((result) => {
+        data = normalizeRemoteData(result.records);
+        activeView = "dashboard";
+        render();
+        notify("Respaldo importado al espacio compartido.");
+      }).catch((error) => notify(`No se pudo importar el respaldo: ${error.message}`, true));
+    } catch (error) {
+      notify(`No se pudo importar el respaldo: ${error.message}`, true);
+    }
+  });
+  reader.addEventListener("error", () => notify("No se pudo leer el archivo seleccionado.", true));
+  reader.readAsText(file);
+}
+
+document.querySelectorAll(".nav-item").forEach((button) => button.addEventListener("click", () => {
+  activeView = button.dataset.view;
+  render();
+  if (activeView === "products") void loadLocalProductCatalog();
+  if (activeView === "calendar") void loadCalendarEvents();
+  content.focus();
+}));
+
+content.addEventListener("click", (event) => {
+  const target = event.target.closest("[data-view], [data-action]");
+  if (!target) return;
+  if (target.dataset.view) {
+    activeView = target.dataset.view;
+    render();
+    if (activeView === "products") void loadLocalProductCatalog();
+    if (activeView === "calendar") void loadCalendarEvents();
+    return;
+  }
+  if (target.dataset.action === "new") openModal();
+  if (target.dataset.action === "new-calendar-event") openCalendarEventDialog();
+  if (target.dataset.action === "add-calendar-event") openCalendarEventDialog(null, target.dataset.date);
+  if (target.dataset.action === "edit-calendar-event") {
+    const calendarEvent = calendarEvents.find((item) => item.id === target.dataset.id);
+    if (calendarEvent) openCalendarEventDialog(calendarEvent);
+  }
+  if (target.dataset.action === "calendar-previous") {
+    calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1);
+    void loadCalendarEvents();
+  }
+  if (target.dataset.action === "calendar-next") {
+    calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1);
+    void loadCalendarEvents();
+  }
+  if (target.dataset.action === "calendar-today") {
+    const today = new Date();
+    calendarMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+    void loadCalendarEvents();
+  }
+  if (target.dataset.action === "import-proforma-contacts") importProformaContacts();
+  if (target.dataset.action === "clear-client-filters") {
+    clientStatusFilter = "";
+    clientBusinessTypeFilter = "";
+    clientDateFromFilter = "";
+    clientDateToFilter = "";
+    render(document.querySelector("#record-search")?.value || "");
+  }
+  if (target.dataset.action === "refresh-product-catalog") loadLocalProductCatalog(true);
+  if (target.dataset.action === "import-product-catalog") importProductCatalog();
+  if (target.dataset.action === "approve-reviewed-product") approveReviewedProduct(target);
+  if (target.dataset.action === "show-local-products") {
+    productCatalogTab = "local";
+    productReviewSelectedId = "";
+    render(document.querySelector("#record-search")?.value || "");
+  }
+  if (target.dataset.action === "show-product-review") {
+    productCatalogTab = "review";
+    productReviewSelectedId = "";
+    productReviewState.limit = 30;
+    render(document.querySelector("#record-search")?.value || "");
+  }
+  if (target.dataset.action === "focus-product-review") {
+    productCatalogTab = "review";
+    productReviewSelectedId = target.dataset.id;
+    productReviewQuery = "";
+    productReviewState.limit = 30;
+    render(document.querySelector("#record-search")?.value || "");
+  }
+  if (target.dataset.action === "product-review-more") {
+    productReviewState.limit += 30;
+    render(document.querySelector("#record-search")?.value || "");
+  }
+  if (target.dataset.action === "local-product-more") {
+    localProductLimit += 50;
+    render(document.querySelector("#record-search")?.value || "");
+  }
+  if (target.dataset.action === "edit") openModal(data[activeView].find((record) => record.id === target.dataset.id));
+  if (target.dataset.action === "delete") deleteRecord(target.dataset.id, target);
+  if (target.dataset.action === "more-documents") {
+    documentLimit += 100;
+    render();
+  }
+});
+
+content.addEventListener("input", (event) => {
+  if (event.target.id === "record-search") {
+    const cursor = event.target.selectionStart;
+    render(event.target.value);
+    const search = document.querySelector("#record-search");
+    search.focus();
+    search.setSelectionRange(cursor, cursor);
+  } else if (event.target.id === "product-review-search") {
+    productReviewQuery = event.target.value;
+    const cursor = event.target.selectionStart;
+    render(document.querySelector("#record-search")?.value || "");
+    const search = document.querySelector("#product-review-search");
+    search?.focus();
+    search?.setSelectionRange(cursor, cursor);
+  } else if (event.target.id === "local-product-search") {
+    localProductQuery = event.target.value;
+    localProductLimit = 50;
+    const cursor = event.target.selectionStart;
+    render(document.querySelector("#record-search")?.value || "");
+    const search = document.querySelector("#local-product-search");
+    search?.focus();
+    search?.setSelectionRange(cursor, cursor);
+  } else if (event.target.matches("[data-product-field]")) {
+    const card = event.target.closest("[data-review-card]");
+    if (card && productReviewState) {
+      const edits = productReviewState.edits[card.dataset.reviewId] || (productReviewState.edits[card.dataset.reviewId] = {});
+      edits[event.target.dataset.productField] = event.target.value;
+      const button = card.querySelector('[data-action="approve-reviewed-product"]');
+      if (button) {
+        const price = Number(edits.distributorPrice ?? productReviewState.products.find((item) => item.id === card.dataset.reviewId)?.distributorPrice);
+        button.textContent = `Aprobar e importar · venta ${currency(price * 1.3)} antes de IVA`;
+      }
+    }
+  } else if (event.target.id === "document-search") {
+    const cursor = event.target.selectionStart;
+    documentQuery = event.target.value;
+    documentLimit = 100;
+    render();
+    const search = document.querySelector("#document-search");
+    search.focus();
+    search.setSelectionRange(cursor, cursor);
+  }
+});
+
+content.addEventListener("change", (event) => {
+  if (event.target.id === "client-status-filter") {
+    clientStatusFilter = event.target.value;
+    render(document.querySelector("#record-search")?.value || "");
+  } else if (event.target.id === "client-business-type-filter") {
+    clientBusinessTypeFilter = event.target.value;
+    render(document.querySelector("#record-search")?.value || "");
+  } else if (event.target.id === "client-date-from-filter") {
+    clientDateFromFilter = event.target.value;
+    render(document.querySelector("#record-search")?.value || "");
+  } else if (event.target.id === "client-date-to-filter") {
+    clientDateToFilter = event.target.value;
+    render(document.querySelector("#record-search")?.value || "");
+  } else if (event.target.id === "document-section-filter") {
+    documentSection = event.target.value;
+    documentLimit = 100;
+    render();
+  }
+});
+
+document.querySelector("#add-button").addEventListener("click", () => {
+  if (activeView === "dashboard") {
+    activeView = "clients";
+    render();
+  }
+  openModal();
+});
+document.querySelector("#export-button").addEventListener("click", exportBackup);
+document.querySelector("#import-button").addEventListener("click", () => document.querySelector("#import-file").click());
+document.querySelector("#import-file").addEventListener("change", (event) => {
+  const [file] = event.target.files;
+  if (file) importBackup(file);
+  event.target.value = "";
+});
+recordForm.addEventListener("submit", handleSubmit);
+document.querySelector("#profile-button").addEventListener("click", openProfileDialog);
+document.querySelector("#profile-form").addEventListener("submit", saveProfile);
+document.querySelector("#close-profile").addEventListener("click", closeProfileDialog);
+document.querySelector("#cancel-profile").addEventListener("click", closeProfileDialog);
+document.querySelector("#profile-overlay").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) closeProfileDialog();
+});
+document.querySelector("#calendar-event-form").addEventListener("submit", saveCalendarEvent);
+document.querySelector("#close-calendar-event").addEventListener("click", closeCalendarEventDialog);
+document.querySelector("#cancel-calendar-event").addEventListener("click", closeCalendarEventDialog);
+document.querySelector("#delete-calendar-event").addEventListener("click", deleteCalendarEvent);
+document.querySelector("#calendar-event-overlay").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) closeCalendarEventDialog();
+});
+document.querySelector("#login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!firebaseModules || !firebaseAuth) return;
+  const form = new FormData(event.currentTarget);
+  const button = document.querySelector("#login-button");
+  button.disabled = true;
+  setAuthStatus("Verificando acceso...");
+  try {
+    await firebaseModules.signInWithEmailAndPassword(firebaseAuth, form.get("email"), form.get("password"));
+  } catch (error) {
+    setAuthStatus(error.message || "No se pudo iniciar sesión.", true);
+  } finally {
+    button.disabled = false;
+  }
+});
+document.querySelector("#signup-button").addEventListener("click", async () => {
+  const formElement = document.querySelector("#login-form");
+  if (!firebaseModules || !firebaseAuth || !formElement.reportValidity()) return;
+  const form = new FormData(formElement);
+  const button = document.querySelector("#signup-button");
+  button.disabled = true;
+  setAuthStatus("Creando la cuenta y enviando el correo de verificación...");
+  try {
+    const credential = await firebaseModules.createUserWithEmailAndPassword(
+      firebaseAuth,
+      form.get("email"),
+      form.get("password")
+    );
+    await firebaseModules.sendEmailVerification(credential.user);
+    await firebaseModules.signOut(firebaseAuth);
+    setAuthStatus("Cuenta creada. Revisa tu correo, verifica la dirección y luego inicia sesión.");
+  } catch (error) {
+    setAuthStatus(error.message || "No se pudo crear la cuenta o enviar el correo de verificación.", true);
+  } finally {
+    button.disabled = false;
+  }
+});
+document.querySelector("#google-login").addEventListener("click", async () => {
+  if (!firebaseModules || !firebaseAuth) return;
+  setAuthStatus("Abriendo el acceso de Google...");
+  try {
+    await firebaseModules.signInWithPopup(firebaseAuth, new firebaseModules.GoogleAuthProvider());
+  } catch (error) {
+    setAuthStatus(error.message || "No se pudo iniciar sesión con Google.", true);
+  }
+});
+document.querySelector("#resend-verification").addEventListener("click", async () => {
+  if (!firebaseModules || !currentUser || currentUser.emailVerified) return;
+  const button = document.querySelector("#resend-verification");
+  button.disabled = true;
+  try {
+    await firebaseModules.sendEmailVerification(currentUser);
+    setAuthStatus("Enviamos otro correo de verificación. Revisa también la carpeta de spam.");
+  } catch (error) {
+    setAuthStatus(error.message || "No se pudo reenviar el correo de verificación.", true);
+  } finally {
+    button.disabled = false;
+  }
+});
+document.querySelector("#gate-sign-out").addEventListener("click", async () => {
+  if (!firebaseModules || !firebaseAuth) return;
+  try {
+    await firebaseModules.signOut(firebaseAuth);
+  } catch (error) {
+    setAuthStatus(`No se pudo cerrar la sesión: ${error.message}`, true);
+  }
+});
+document.querySelector("#sign-out").addEventListener("click", async () => {
+  if (!firebaseModules || !firebaseAuth) return;
+  try {
+    await firebaseModules.signOut(firebaseAuth);
+  } catch (error) {
+    notify(`No se pudo cerrar la sesión: ${error.message}`, true);
+  }
+});
+document.querySelector("#close-modal").addEventListener("click", closeModal);
+document.querySelector("#cancel-modal").addEventListener("click", closeModal);
+modalOverlay.addEventListener("click", (event) => { if (event.target === modalOverlay) closeModal(); });
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  if (!modalOverlay.hidden) closeModal();
+  else if (!document.querySelector("#profile-overlay").hidden) closeProfileDialog();
+  else if (!document.querySelector("#calendar-event-overlay").hidden) closeCalendarEventDialog();
+});
+document.querySelector("#menu-button").addEventListener("click", (event) => {
+  const isOpen = sidebar.classList.toggle("is-open");
+  event.currentTarget.setAttribute("aria-expanded", String(isOpen));
+});
+
+initializeFirebaseAuth();
+
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./service-worker.js").catch(() => {
+      notify("La aplicación funciona, pero no se pudo activar el modo instalable sin conexión.", true);
+    });
+  });
+}

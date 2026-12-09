@@ -1,1 +1,82 @@
-# IPE3-Engineering
+# ALMA AI · IPE3 Engineering
+
+Panel operativo progresivo (PWA) para Windows y Android. Incluye resumen, clientes, cotizaciones, proyectos, actividades, gastos, equipos, productos, respaldos JSON y un catálogo local de documentos.
+
+## Estado de la conexión
+
+La interfaz ya está preparada para iniciar sesión con Firebase y leer/escribir datos compartidos en Google Sheets mediante el Google Apps Script existente. **La conexión aún requiere configuración y publicación manual**: no se inventan credenciales ni se afirma que el backend esté desplegado. Hasta completar esos pasos, el acceso queda bloqueado.
+
+El backend usa el correo verificado de Firebase y una lista de administradores configurada en Apps Script. No se guardan contraseñas en Sheets. Clientes, proyectos, actividades, gastos y equipos se guardan en hojas `ALMA_*`; las cotizaciones leen y actualizan la hoja existente `Cotizaciones`. El campo de valor estimado se agrega al final de esa hoja, sin mover sus columnas actuales. Las acciones de gestión se registran en `ALMA_Auditoria`.
+
+## Configurar Firebase y Apps Script
+
+1. En Firebase, habilita Email/Password y, si se usará, Google como proveedor de acceso. Añade el dominio HTTPS de publicación a los dominios autorizados. Crea las cuentas del equipo y exige que sus correos estén verificados.
+2. En `config.js`, reemplaza los valores `REEMPLAZAR_*` por la configuración web de Firebase. Conserva el `apiUrl` de Apps Script. La configuración web de Firebase es pública; **no pongas contraseñas, claves de servicio ni credenciales privadas en este archivo**.
+3. En el editor de Apps Script, abre el `Code.gs` existente. Copia el contenido completo del archivo local `google-apps-script/Code.gs` y reemplázalo; luego crea un archivo `Calendar.gs` y copia el contenido de `google-apps-script/Calendar.gs`. El archivo completo conserva las rutas `alma`, `rewards` y cotizaciones, y añade `management`. **No añadas también `Management.gs`** si reemplazaste `Code.gs`, pues duplicaría funciones. Si prefieres conservar el archivo actual, añade `Management.gs` y `Calendar.gs` como archivos separados y agrega solo la ruta `management` antes de la ruta de cotizaciones en `doPost`.
+4. En **Configuración del proyecto → Propiedades del script**, define:
+   - `FIREBASE_WEB_API_KEY`: la clave web del proyecto Firebase, necesaria para verificar el token.
+   - `ALMA_ADMIN_EMAILS`: correos autorizados separados por comas. Si no está definida, el backend usa `REWARD_ADMIN_EMAILS`.
+   - `ALMA_GOOGLE_CALENDAR_ID`: ID del calendario compartido de IPE3. Comparte ese calendario con la cuenta propietaria de Apps Script con permiso para editar eventos.
+   - `ALMA_CALENDAR_TIME_ZONE`: opcional; usa `America/Guayaquil` si no se define.
+   - `SPREADSHEET_ID`: conserva el valor existente si ya está configurado. Si falta, el código existente del cotizador puede crear y registrar la hoja.
+5. En Apps Script, ejecuta `authorizeAlmaCalendarAccess` una vez desde el editor y acepta el permiso de Google Calendar. Luego guarda y vuelve a implementar la aplicación web como una versión nueva, ejecutándola con la cuenta de IPE3 y conservando la URL `/exec` configurada en `config.js`. Si el acceso web existente requiere que el servicio reciba solicitudes públicas, conserva ese ajuste: cada solicitud `management` verifica un token válido de Firebase y la lista de correos autorizados antes de leer o cambiar datos. La ruta pública existente de cotizaciones sigue teniendo su comportamiento actual; no compartas la URL como si fuera una contraseña.
+
+6. En ALMA, escribe el correo y una contraseña, usa **Crear cuenta y enviar verificación** y confirma el correo desde el mensaje que recibas. Después inicia sesión. La cuenta solo accederá a los datos si su correo coincide con `ALMA_ADMIN_EMAILS`. Para permitir acceso a más personas, autoriza sus correos en esa propiedad.
+
+No compartas contraseñas de Firebase, credenciales de Google ni archivos de servicio. Si cambian las propiedades del script, revisa la implementación activa y publica una versión nueva cuando corresponda.
+
+El botón **Calendario** consulta y administra citas del calendario compartido configurado. Las citas creadas desde ALMA se pueden editar o eliminar; los otros eventos del calendario se muestran como solo lectura. **Mi perfil** permite cambiar el nombre y la URL HTTPS de la foto en el perfil de Firebase; no modifica el perfil de Google. En Clientes, **Giro de negocio** admite sugerencias y valores personalizados.
+
+## Ejecutar en la computadora
+
+Los service workers y la instalación PWA requieren HTTPS o `localhost`; no abras `index.html` directamente como archivo. Desde esta carpeta ejecuta:
+
+```sh
+python3 server.py
+```
+
+Abre `http://127.0.0.1:8765`. Una vez configurado el backend y Firebase, ingresa con una cuenta autorizada. Para instalar la interfaz en Android, publícala en un hosting HTTPS y añade ese dominio a Firebase.
+
+## Documentos locales
+
+El catálogo usa `ALMA_COMPANY_ROOT` para localizar la carpeta local de IPE3. Define la variable antes de iniciar el servidor:
+
+```sh
+ALMA_COMPANY_ROOT="/ruta/local/a/IPE3" python3 server.py
+```
+
+En Windows PowerShell: `$env:ALMA_COMPANY_ROOT="C:\ruta\local\IPE3"; python server.py`. El servidor muestra nombres, carpetas, tipo y tamaño; permite abrir PDFs e imágenes y descargar Office. Los originales no se copian ni modifican. Se excluyen `CREDENCIALES`, archivos temporales y nombres que parecen contener claves o códigos de acceso.
+
+Al usar el catálogo con sesión autorizada, ALMA envía a Sheets únicamente los nombres de las carpetas directas de `ADMINISTRATIVO/CLIENTES` y `PROYECTOS`, para crear registros iniciales “Por revisar”. En **Clientes**, **Actualizar desde proformas** analiza localmente proformas PDF y Excel; tras confirmación, completa teléfonos/correos vacíos y guarda como fecha de registro la fecha más antigua identificada en las proformas del cliente. Solo reemplaza una fecha de registro si la nueva es anterior; `createdAt` conserva la fecha técnica del registro. Las fechas y contactos ambiguos, diferentes o sin cliente coincidente se omiten para revisión. La columna **Trabajos realizados** cuenta proyectos vinculados al cliente cuyo estado sea **Completado**; proyectos sin cliente asociado no se pueden atribuir. La lista permite filtrar por estado y rango de fecha de registro. No se suben archivos ni su contenido completo. Se requiere `pdftotext` para leer PDF. El servidor escucha solo en `127.0.0.1`, por lo que estos documentos no aparecen en Android ni en un sitio publicado.
+
+## Catálogo de precios Tecnoglobal
+
+El extractor `extract_distributor_catalog.py` procesa localmente las imágenes y páginas PDF de la carpeta de precios de Tecnoglobal en Descargas. Requiere Tesseract con inglés y español, `pdfinfo`, `pdftoppm` y Pillow. Ejecútalo desde esta carpeta con `python3 extract_distributor_catalog.py`; genera `data/tecnoglobal-products.json`, que se mantiene fuera del repositorio. La lectura OCR es experimental y no se debe considerar exacta.
+
+Con `python3 server.py` en ejecución, el Resumen muestra por separado los productos aprobados en Sheets y las fichas OCR locales. En **Productos**, la pestaña **Catálogo local** permite buscar y consultar candidatos, precios y fichas fuente; **Revisión manual** muestra los casos dudosos para corregirlos y aprobarlos. La tabla de Google Sheets permanece separada: un cero allí significa que aún no hay productos sincronizados, no que falte el catálogo local. **Importar listos a Sheets** agrega únicamente candidatos con código y precio de alta confianza; excluye los casos dudosos y los códigos con precios distintos. El precio de venta se calcula como costo distribuidor × 1,30, antes de IVA. Los archivos y el JSON no se suben; solo los productos aprobados se guardan en Google Sheets. La revisión y las fichas fuente solo funcionan en esta computadora. Si la interfaz indica que el servidor está desactualizado, detén la instancia anterior de `server.py` y vuelve a ejecutar `python3 server.py`.
+
+Para guardar productos en Sheets, el Apps Script activo debe incluir la versión actual de `google-apps-script/Code.gs` con la ruta `management` y el módulo `products`; copia el archivo completo y vuelve a implementar una versión nueva según los pasos de configuración anteriores.
+
+## Preparación de WhatsApp Business Cloud API
+
+El puente inicial está en `whatsapp-cloud-api/`. Recibe mensajes de texto entrantes de Meta, verifica la firma del webhook, consulta los agentes Gemini existentes en Apps Script y responde por WhatsApp. Usa caché temporal (hasta seis horas) para conservar hasta ocho mensajes recientes por remitente y evitar reprocesar eventos; esta caché puede expirar y no es un historial permanente. **El puente todavía no está desplegado ni conectado a Meta; no se ha enviado ningún mensaje ni migrado el número comercial.**
+
+1. En Apps Script, reemplaza `Code.gs` por el archivo local `google-apps-script/Code.gs`, conserva las propiedades existentes y añade `WHATSAPP_BRIDGE_SECRET` en **Configuración del proyecto → Propiedades del script**. Usa un secreto aleatorio de al menos 32 caracteres. Vuelve a implementar la aplicación web y conserva su URL `/exec`.
+2. En Meta for Developers, crea una app de prueba con el producto WhatsApp. Usa el número de prueba que proporciona Meta y agrega tu propio teléfono como destinatario de prueba. Anota el **Phone Number ID**; no retires ni migres todavía el número comercial de IPE3.
+3. En Google Cloud, elige un proyecto con facturación habilitada, activa Cloud Run y Secret Manager, y almacena allí `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN` y `ALMA_WHATSAPP_BRIDGE_SECRET`. El último debe coincidir con `WHATSAPP_BRIDGE_SECRET` de Apps Script. No guardes estos valores en archivos del proyecto, en `config.js` ni en el chat.
+4. Despliega `whatsapp-cloud-api/` como servicio Cloud Run con acceso público para los webhooks de Meta. Configura como variables `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_GRAPH_API_VERSION` (una versión vigente de Graph API) y `ALMA_API_URL` (la URL `/exec` de Apps Script). Concede a la identidad del servicio Cloud Run permiso de lectura de esos secretos.
+5. En la configuración de WhatsApp de Meta, registra `https://<URL-del-servicio>/webhook` como callback y el mismo `WHATSAPP_VERIFY_TOKEN`; suscríbete al campo `messages`. Meta verificará el callback con `GET` y enviará eventos firmados con el secreto de la app.
+6. Prueba escribiendo desde el teléfono de prueba agregado en Meta. El endpoint `/healthz` comprueba que Cloud Run responde. Revisa los registros del servicio si algo falla; el código no registra el texto ni el teléfono del cliente.
+
+Esta primera etapa solo responde a mensajes entrantes. El seguimiento automático de proformas y las plantillas proactivas de WhatsApp no están activados. Antes de agregarlos hay que definir consentimiento y bajas, plantillas aprobadas, frecuencia de seguimiento, horarios, duración de visitas y confirmaciones. Las solicitudes que necesitan una persona tampoco generan todavía una notificación a un agente humano. El calendario del CRM se configura por separado en los pasos anteriores. No conectes el número comercial hasta validar todas las pruebas.
+
+## Datos, respaldos y límites
+
+- Los datos de negocio se comparten por la hoja de cálculo configurada; las operaciones requieren sesión verificada y autorización administrativa.
+- Si el navegador conserva registros de la versión local anterior, ALMA pide permiso antes de copiarlos a Sheets y solo borra la copia del navegador después de una migración exitosa.
+- Los respaldos JSON contienen todos los registros que el usuario puede ver. Importarlos combina o actualiza registros por ID; no elimina cotizaciones existentes.
+- Descarga respaldos manualmente y guárdalos de manera privada. Apps Script registra las operaciones de gestión en `ALMA_Auditoria`.
+- El modo sin conexión conserva los recursos estáticos de la PWA; no permite consultar ni editar registros sin conexión.
+- Los módulos de gastos e inventario son registros operativos básicos; no sustituyen contabilidad ni una gestión formal de activos.
+- Las cotizaciones recibidas desde el sitio se conservan como historial: se pueden editar y actualizar, pero no eliminar desde ALMA.
+- Los agentes de ALMA usan Gemini desde Apps Script. La conexión de WhatsApp requiere completar los pasos de configuración anteriores.
