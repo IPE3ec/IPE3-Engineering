@@ -55,11 +55,16 @@ class SecurityCorrectionsTests(unittest.TestCase):
 
     def test_each_role_has_a_separate_dashboard_and_restricted_controls(self):
         app = (ROOT / "app.js").read_text(encoding="utf-8")
+        styles = (ROOT / "styles.css").read_text(encoding="utf-8")
         self.assertIn('if (currentRole === "usuario") return renderClientDashboard();', app)
         self.assertIn('if (currentRole === "tecnico") return renderTechnicianDashboard();', app)
         self.assertIn('usuario: ["dashboard", "quotes"]', app)
         self.assertIn("document.querySelector(\"#import-button\").hidden = !isAdmin;", app)
         self.assertIn("document.querySelector(\"#export-button\").hidden = !isAdmin;", app)
+        self.assertIn('body[data-role-theme="administrator"]', styles)
+        self.assertIn('body[data-role-theme="client"]', styles)
+        self.assertIn('body[data-role-theme="technician"]', styles)
+        self.assertIn(".nav-item[hidden] { display: none; }", styles)
 
     def test_user_directory_is_superadmin_only_and_includes_request_statuses(self):
         code = (ROOT / "google-apps-script" / "Code.gs").read_text(encoding="utf-8")

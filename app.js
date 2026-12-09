@@ -500,6 +500,7 @@ async function handleAuthenticatedUser(user) {
   if (currentUser?.uid !== user?.uid) {
     currentRole = "";
     activeView = "dashboard";
+    applyRoleTheme();
     accessUsers = [];
     accessUsersError = "";
     accessUsersLoading = false;
@@ -523,7 +524,10 @@ async function handleAuthenticatedUser(user) {
   try {
     let access = await managementRequest("accessStatus");
     if (!currentUser || currentUser.uid !== user.uid) return;
-    if (access.role) currentRole = access.role;
+    if (access.role) {
+      currentRole = access.role;
+      applyRoleTheme();
+    }
     if (access.status === "notRequested") {
       access = await managementRequest("requestAccess");
     }
@@ -1793,6 +1797,18 @@ function applyRoleNavigation() {
   const isAdmin = ["superadmin", "admin"].includes(currentRole);
   document.querySelector("#import-button").hidden = !isAdmin;
   document.querySelector("#export-button").hidden = !isAdmin;
+  applyRoleTheme();
+}
+
+function applyRoleTheme() {
+  const theme = {
+    superadmin: "administrator",
+    admin: "administrator",
+    tecnico: "technician",
+    usuario: "client",
+  }[currentRole];
+  if (theme) document.body.dataset.roleTheme = theme;
+  else delete document.body.dataset.roleTheme;
 }
 
 function canAccessView(view) {
