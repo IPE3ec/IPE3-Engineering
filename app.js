@@ -388,9 +388,7 @@ function showAuthGate(message, isError = false, allowSignOut = false, allowResen
   document.querySelector("#check-access").hidden = !allowCheckAccess;
   document.querySelector("#retry-access").hidden = !allowRetryAccess;
   const card = document.querySelector(".auth-card");
-  card.classList.remove("is-entering");
-  void card.offsetWidth;
-  card.classList.add("is-entering");
+  if (!card.classList.contains("is-entering")) card.classList.add("is-entering");
   setAuthStatus(message, isError);
 }
 
