@@ -54,7 +54,7 @@ const MODULES = {
     fields: [
       { key: "name", label: "Nombre del proyecto", required: true },
       { key: "client", label: "Cliente" },
-      { key: "manager", label: "Responsable" },
+      { key: "manager", label: "Correo del técnico responsable", hint: "Usa el correo aprobado del técnico para que solo esa persona reciba avisos." },
       { key: "startDate", label: "Fecha de inicio", type: "date" },
       { key: "dueDate", label: "Fecha de entrega", type: "date" },
       { key: "status", label: "Estado", type: "select", options: ["Por revisar", "Planificado", "En curso", "En revisión", "Completado", "Pausado"], required: true },
@@ -62,7 +62,7 @@ const MODULES = {
     ],
     columns: [
       { key: "name", label: "Proyecto", primary: true, sub: "client" },
-      { key: "manager", label: "Responsable" },
+      { key: "manager", label: "Técnico responsable" },
       { key: "startDate", label: "Inicio" },
       { key: "dueDate", label: "Entrega" },
       { key: "status", label: "Estado", badge: true }
@@ -76,7 +76,7 @@ const MODULES = {
     fields: [
       { key: "title", label: "Actividad", required: true },
       { key: "project", label: "Proyecto relacionado" },
-      { key: "assignee", label: "Responsable" },
+      { key: "assignee", label: "Correo del técnico responsable", hint: "Usa el correo aprobado del técnico para que solo esa persona reciba avisos." },
       { key: "dueDate", label: "Fecha límite", type: "date" },
       { key: "priority", label: "Prioridad", type: "select", options: ["Baja", "Media", "Alta"], required: true },
       { key: "status", label: "Estado", type: "select", options: ["Pendiente", "En curso", "Completado"], required: true },
@@ -84,7 +84,7 @@ const MODULES = {
     ],
     columns: [
       { key: "title", label: "Actividad", primary: true, sub: "project" },
-      { key: "assignee", label: "Responsable" },
+      { key: "assignee", label: "Técnico responsable" },
       { key: "dueDate", label: "Fecha límite" },
       { key: "priority", label: "Prioridad" },
       { key: "status", label: "Estado", badge: true }
@@ -121,7 +121,7 @@ const MODULES = {
       { key: "name", label: "Equipo o herramienta", required: true },
       { key: "serial", label: "Código o número de serie" },
       { key: "location", label: "Ubicación" },
-      { key: "assignedTo", label: "Asignado a" },
+      { key: "assignedTo", label: "Correo del técnico asignado", hint: "Usa el correo aprobado del técnico para que solo esa persona reciba avisos." },
       { key: "lastMaintenance", label: "Último mantenimiento", type: "date" },
       { key: "status", label: "Estado", type: "select", options: ["Disponible", "En uso", "En mantenimiento", "Fuera de servicio"], required: true },
       { key: "notes", label: "Notas", type: "textarea", full: true }
@@ -129,7 +129,7 @@ const MODULES = {
     columns: [
       { key: "name", label: "Equipo", primary: true, sub: "serial" },
       { key: "location", label: "Ubicación" },
-      { key: "assignedTo", label: "Asignado a" },
+      { key: "assignedTo", label: "Técnico asignado" },
       { key: "lastMaintenance", label: "Mantenimiento" },
       { key: "status", label: "Estado", badge: true }
     ]
@@ -182,6 +182,7 @@ const recordForm = document.querySelector("#record-form");
 const formFields = document.querySelector("#form-fields");
 const toast = document.querySelector("#toast");
 const sidebar = document.querySelector("#sidebar");
+const notificationOverlay = document.querySelector("#notification-overlay");
 let activeView = "dashboard";
 let currentRole = "";
 let editingRecordId = null;
@@ -213,6 +214,13 @@ let productReviewState = null;
 let productReviewQuery = "";
 let currentUser = null;
 let firebaseAuth = null;
+let notifications = [];
+let notificationUnreadCount = 0;
+let notificationPollTimer = null;
+let notificationSessionUid = "";
+let notificationRequestSequence = 0;
+let notificationLoading = false;
+let notificationError = "";
 let firebaseModules = null;
 let legacyMigrationPrompted = false;
 let accessRequests = [];
@@ -328,9 +336,12 @@ async function offerLegacyBrowserMigration() {
   ]));
   const result = await managementRequest("restore", { records });
   data = normalizeRemoteData(result.records);
+  const notificationWarning = Array.isArray(result.notificationErrors) && result.notificationErrors.length
+    ? `Los registros se copiaron, pero no se pudo avisar a los otros administradores: ${result.notificationErrors.join(" ")}`
+    : "";
   try {
     localStorage.removeItem("ipe3.alma.records.v1");
-    notify("Los registros locales se copiaron a Google Sheets.");
+    notify(notificationWarning || "Los registros locales se copiaron a Google Sheets.", Boolean(notificationWarning));
   } catch (error) {
     notify("Los registros se copiaron, pero no se pudo borrar la copia local antigua.", true);
   }
@@ -364,6 +375,129 @@ async function managementRequest(action, values = {}) {
     throw new Error(message);
   }
   return result;
+}
+
+function renderNotificationCenter() {
+  const badge = document.querySelector("#notification-count");
+  const trigger = document.querySelector("#notification-button");
+  const markAllButton = document.querySelector("#mark-all-notifications");
+  const list = document.querySelector("#notification-list");
+  if (!badge || !trigger || !markAllButton || !list) return;
+
+  badge.hidden = notificationUnreadCount < 1;
+  badge.textContent = notificationUnreadCount > 99 ? "99+" : String(notificationUnreadCount);
+  trigger.setAttribute("aria-label", notificationUnreadCount
+    ? `Notificaciones, ${notificationUnreadCount} sin leer`
+    : "Notificaciones");
+  markAllButton.disabled = notificationUnreadCount === 0 || notificationLoading;
+
+  const errorHtml = notificationError
+    ? `<p class="notification-empty" role="status">${escapeHtml(notificationError)}</p>`
+    : "";
+  const rowsHtml = notifications.length
+    ? notifications.map((item) => {
+      const timestamp = new Date(item.createdAt);
+      const time = Number.isNaN(timestamp.getTime())
+        ? ""
+        : timestamp.toLocaleString("es-EC", { dateStyle: "medium", timeStyle: "short" });
+      const view = ROLE_VIEWS[currentRole]?.includes(item.view) ? item.view : "";
+      return `<article class="notification-item${item.read ? "" : " is-unread"}">
+        <div class="notification-item-heading"><strong>${escapeHtml(item.title)}</strong><time>${escapeHtml(time)}</time></div>
+        <p>${escapeHtml(item.message)}</p>
+        ${view ? `<button class="text-button" data-action="open-notification" data-id="${escapeHtml(item.id)}" data-view="${escapeHtml(view)}" type="button">Abrir ${escapeHtml(NAV_LABELS[view] || "sección")}</button>` : ""}
+      </article>`;
+    }).join("")
+    : `<div class="notification-empty">${notificationError ? "No se pudieron mostrar las notificaciones." : "No tienes notificaciones todavía."}</div>`;
+  list.innerHTML = `${errorHtml}${rowsHtml}`;
+}
+
+async function loadNotifications(showError = false) {
+  if (!currentUser || !notificationSessionUid || notificationLoading) return;
+  const uid = currentUser.uid;
+  const sequence = ++notificationRequestSequence;
+  notificationLoading = true;
+  notificationError = "";
+  renderNotificationCenter();
+  try {
+    const result = await managementRequest("listNotifications");
+    if (sequence !== notificationRequestSequence || currentUser?.uid !== uid || notificationSessionUid !== uid) return;
+    if (!Array.isArray(result.notifications) || !Number.isFinite(Number(result.unreadCount))) {
+      throw new Error("Apps Script devolvió una lista de notificaciones con formato no válido.");
+    }
+    notifications = result.notifications;
+    notificationUnreadCount = Number(result.unreadCount);
+  } catch (error) {
+    if (sequence !== notificationRequestSequence || currentUser?.uid !== uid || notificationSessionUid !== uid) return;
+    notificationError = error.message || "No se pudieron cargar las notificaciones.";
+    if (showError) notify(notificationError, true);
+  } finally {
+    if (sequence === notificationRequestSequence) {
+      notificationLoading = false;
+      renderNotificationCenter();
+    }
+  }
+}
+
+function stopNotificationPolling() {
+  if (notificationPollTimer) clearInterval(notificationPollTimer);
+  notificationPollTimer = null;
+  notificationSessionUid = "";
+  notificationRequestSequence += 1;
+  notificationLoading = false;
+  notificationError = "";
+  notifications = [];
+  notificationUnreadCount = 0;
+  if (notificationOverlay) notificationOverlay.hidden = true;
+  document.querySelector("#notification-button")?.setAttribute("aria-expanded", "false");
+  renderNotificationCenter();
+}
+
+function startNotificationPolling() {
+  if (!currentUser) return;
+  if (notificationSessionUid === currentUser.uid && notificationPollTimer) return;
+  stopNotificationPolling();
+  notificationSessionUid = currentUser.uid;
+  void loadNotifications();
+  notificationPollTimer = setInterval(() => {
+    if (!document.hidden) void loadNotifications();
+  }, 30000);
+}
+
+async function openNotification(item) {
+  notificationOverlay.hidden = true;
+  document.querySelector("#notification-button").setAttribute("aria-expanded", "false");
+  try {
+    await managementRequest("markNotificationsRead", { ids: [item.dataset.id] });
+    const notification = notifications.find((entry) => entry.id === item.dataset.id);
+    if (notification && !notification.read) {
+      notification.read = true;
+      notificationUnreadCount = Math.max(0, notificationUnreadCount - 1);
+      renderNotificationCenter();
+    }
+    const view = item.dataset.view;
+    if (!ROLE_VIEWS[currentRole]?.includes(view)) return;
+    const result = await managementRequest("bootstrap");
+    data = normalizeRemoteData(result.records);
+    activeView = view;
+    render();
+    if (activeView === "users") void loadAccessUsers();
+    if (activeView === "products") void loadLocalProductCatalog();
+    if (activeView === "calendar") void loadCalendarEvents();
+  } catch (error) {
+    notify(`No se pudo abrir la notificación: ${error.message}`, true);
+  }
+}
+
+async function markAllNotificationsRead() {
+  if (!notificationUnreadCount) return;
+  try {
+    await managementRequest("markNotificationsRead", { all: true });
+    notifications.forEach((item) => { item.read = true; });
+    notificationUnreadCount = 0;
+    renderNotificationCenter();
+  } catch (error) {
+    notify(`No se pudieron marcar las notificaciones como leídas: ${error.message}`, true);
+  }
 }
 
 async function loadAccessRequests() {
@@ -408,8 +542,17 @@ async function resolveAccessRequest(button) {
 
   button.disabled = true;
   try {
-    await managementRequest("resolveAccessRequest", { email, decision, role });
-    notify(decision === "approve" ? "Solicitud aprobada; el acceso ya está habilitado." : "Solicitud rechazada.");
+    const result = await managementRequest("resolveAccessRequest", { email, decision, role });
+    const decisionMessage = decision === "approve" ? "Solicitud aprobada." : "Solicitud rechazada.";
+    const deliveryWarnings = [];
+    if (!result.notificationSent) deliveryWarnings.push(`no se pudo enviar el correo: ${result.notificationError || "verifica la autorización en Apps Script"}`);
+    if (!result.inAppNotificationSent) deliveryWarnings.push(result.inAppNotificationError || "no se pudo guardar la notificación dentro de ALMA");
+    notify(
+      deliveryWarnings.length
+        ? `${decisionMessage} ${deliveryWarnings.join("; ")}.`
+        : `${decisionMessage} Enviamos una notificación a ${email}.`,
+      deliveryWarnings.length > 0
+    );
     await loadAccessRequests();
   } catch (error) {
     notify(`No se pudo resolver la solicitud: ${error.message}`, true);
@@ -498,6 +641,7 @@ async function saveProfile(event) {
 
 async function handleAuthenticatedUser(user) {
   if (currentUser?.uid !== user?.uid) {
+    stopNotificationPolling();
     currentRole = "";
     activeView = "dashboard";
     applyRoleTheme();
@@ -507,6 +651,7 @@ async function handleAuthenticatedUser(user) {
   }
   currentUser = user;
   if (!user) {
+    stopNotificationPolling();
     data = EMPTY_DATA();
     accessRequests = [];
     accessRequestsError = "";
@@ -533,6 +678,7 @@ async function handleAuthenticatedUser(user) {
     }
     if (!currentUser || currentUser.uid !== user.uid) return;
     if (access.status !== "approved") {
+      stopNotificationPolling();
       const isPending = access.status === "pending";
       const message = isPending
         ? `Tu solicitud para ${user.email} está pendiente de aprobación. Puedes revisar el estado más tarde.`
@@ -561,6 +707,7 @@ async function handleAuthenticatedUser(user) {
     document.querySelector("#app-shell").hidden = false;
     document.querySelector("#auth-gate").hidden = true;
     render();
+    startNotificationPolling();
     if (["superadmin", "admin"].includes(currentRole)) void loadAccessRequests();
     if (["superadmin", "admin"].includes(currentRole)) {
       void loadLocalProductCatalog();
@@ -1077,6 +1224,7 @@ function openCalendarEventDialog(event = null, date = "") {
   document.querySelector("#calendar-event-title").textContent = event ? "Editar cita" : "Nueva cita";
   form.elements.namedItem("title").value = event?.title || "";
   form.elements.namedItem("client").value = event?.client || "";
+  form.elements.namedItem("assigneeEmail").value = event?.assigneeEmail || "";
   form.elements.namedItem("date").value = event?.date || date || ecuadorToday();
   form.elements.namedItem("startTime").value = event?.startTime || "09:00";
   form.elements.namedItem("endTime").value = event?.endTime || "10:00";
@@ -1106,15 +1254,19 @@ async function saveCalendarEvent(event) {
   const submitButton = form.querySelector('button[type="submit"]');
   submitButton.disabled = true;
   try {
-    await managementRequest("calendarUpsert", {
+    const result = await managementRequest("calendarUpsert", {
       event: { ...values, id: editingCalendarEventId }
     });
     const [year, month] = values.date.split("-").map(Number);
     calendarMonth = new Date(year, month - 1, 1);
     closeCalendarEventDialog();
     await loadCalendarEvents();
-    if (calendarError) notify(`Cita guardada, pero no se pudo actualizar la vista: ${calendarError}`, true);
-    else notify("Cita sincronizada con el calendario compartido de IPE3.");
+    const deliveryWarning = Array.isArray(result.notificationErrors) && result.notificationErrors.length
+      ? `No se pudieron completar todas las notificaciones: ${result.notificationErrors.join(" ")}`
+      : "";
+    if (calendarError || deliveryWarning) {
+      notify(`Cita guardada. ${[calendarError && `No se pudo actualizar la vista: ${calendarError}`, deliveryWarning].filter(Boolean).join(" ")}`, true);
+    } else notify("Cita sincronizada con el calendario compartido de IPE3.");
   } catch (error) {
     notify(`No se pudo guardar la cita: ${error.message}`, true);
   } finally {
@@ -1127,11 +1279,15 @@ async function deleteCalendarEvent() {
   const button = document.querySelector("#delete-calendar-event");
   button.disabled = true;
   try {
-    await managementRequest("calendarDelete", { id: editingCalendarEventId });
+    const result = await managementRequest("calendarDelete", { id: editingCalendarEventId });
     closeCalendarEventDialog();
     await loadCalendarEvents();
-    if (calendarError) notify(`Cita eliminada, pero no se pudo actualizar la vista: ${calendarError}`, true);
-    else notify("Cita eliminada del calendario compartido.");
+    const deliveryWarning = Array.isArray(result.notificationErrors) && result.notificationErrors.length
+      ? `No se pudieron completar todas las notificaciones: ${result.notificationErrors.join(" ")}`
+      : "";
+    if (calendarError || deliveryWarning) {
+      notify(`Cita eliminada. ${[calendarError && `No se pudo actualizar la vista: ${calendarError}`, deliveryWarning].filter(Boolean).join(" ")}`, true);
+    } else notify("Cita eliminada del calendario compartido.");
   } catch (error) {
     notify(`No se pudo eliminar la cita: ${error.message}`, true);
   } finally {
@@ -1633,6 +1789,7 @@ async function importProductCatalog() {
   const button = content.querySelector('[data-action="import-product-catalog"]');
   if (button) button.disabled = true;
   let importedCount = 0;
+  const notificationErrors = [];
   try {
     const response = await fetch("/api/product-catalog", { cache: "no-store" });
     const result = await response.json();
@@ -1663,11 +1820,18 @@ async function importProductCatalog() {
     for (let offset = 0; offset < planned.length; offset += 1000) {
       const imported = await managementRequest("importProducts", { products: planned.slice(offset, offset + 1000) });
       importedCount += Number(imported.imported) || 0;
+      if (Array.isArray(imported.notificationErrors)) notificationErrors.push(...imported.notificationErrors);
     }
     const refreshed = await managementRequest("bootstrap");
     data = normalizeRemoteData(refreshed.records);
     render(document.querySelector("#record-search")?.value || "");
-    notify(`Catálogo actualizado: ${importedCount} producto(s) agregados. Revisa los datos OCR marcados para revisión.`);
+    const notificationWarning = [...new Set(notificationErrors)].join(" ");
+    notify(
+      notificationWarning
+        ? `Catálogo actualizado: ${importedCount} producto(s). No se pudo avisar a los otros administradores: ${notificationWarning}`
+        : `Catálogo actualizado: ${importedCount} producto(s) agregados. Revisa los datos OCR marcados para revisión.`,
+      Boolean(notificationWarning)
+    );
   } catch (error) {
     if (importedCount) {
       let refreshError = "";
@@ -1775,7 +1939,14 @@ async function loadCompanyCatalog() {
       if (!currentUser) return;
       data = normalizeRemoteData(imported.records || (await managementRequest("bootstrap")).records);
       if (imported.imported) {
-        notify(`Carpetas importadas: ${imported.imported.clients} clientes y ${imported.imported.projects} proyectos. Revisa los registros “Por revisar”.`);
+        const notificationWarning = Array.isArray(imported.notificationErrors) && imported.notificationErrors.length
+          ? ` No se pudo avisar a los otros administradores: ${imported.notificationErrors.join(" ")}`
+          : "";
+        notify(
+          notificationWarning ||
+            `Carpetas importadas: ${imported.imported.clients} clientes y ${imported.imported.projects} proyectos. Revisa los registros “Por revisar”.`,
+          Boolean(notificationWarning)
+        );
       }
       render();
     } catch (error) {
@@ -1802,13 +1973,13 @@ function applyRoleNavigation() {
 
 function applyRoleTheme() {
   const theme = {
-    superadmin: "administrator",
     admin: "administrator",
     tecnico: "technician",
     usuario: "client",
   }[currentRole];
   if (theme) document.body.dataset.roleTheme = theme;
   else delete document.body.dataset.roleTheme;
+  document.querySelector('meta[name="theme-color"]').content = theme === "client" ? "#f3f5f7" : "#081015";
 }
 
 function canAccessView(view) {
@@ -1877,7 +2048,7 @@ function openModal(record = null) {
       const codePattern = field.key === "code" ? 'pattern="[A-Za-z0-9._-]{1,100}" title="Usa letras, números, punto, guion o guion bajo."' : "";
       control = `<input class="field-control" id="${id}" name="${field.key}" type="${field.type || "text"}" value="${escapeHtml(value)}" ${field.options ? `list="${id}-options"` : ""} ${field.maxLength ? `maxlength="${field.maxLength}"` : ""} ${field.required ? "required" : ""} ${field.min ? `min="${field.min}"` : ""} ${field.step ? `step="${field.step}"` : ""} ${field.type === "number" ? 'inputmode="decimal"' : ""} ${codePattern}>${field.options ? `<datalist id="${id}-options">${field.options.map((option) => `<option value="${escapeHtml(option)}">`).join("")}</datalist>` : ""}`;
     }
-    return `<div class="form-field ${field.full ? "full-width" : ""}"><label for="${id}">${escapeHtml(field.label)}${field.required ? " *" : ""}</label>${control}</div>`;
+    return `<div class="form-field ${field.full ? "full-width" : ""}"><label for="${id}">${escapeHtml(field.label)}${field.required ? " *" : ""}</label>${control}${field.hint ? `<small class="field-hint">${escapeHtml(field.hint)}</small>` : ""}</div>`;
   }).join("");
   modalOverlay.hidden = false;
   document.body.style.overflow = "hidden";
@@ -1943,7 +2114,10 @@ async function handleSubmit(event) {
     closeModal();
     render(query);
     animateRecordRow(savedRecord.id, "is-saved");
-    notify(existing ? "Cambios guardados." : "Registro guardado.");
+    const warning = Array.isArray(result.notificationErrors) && result.notificationErrors.length
+      ? ` Registro guardado, pero: ${result.notificationErrors.join(" ")}`
+      : "";
+    notify(warning || (existing ? "Cambios guardados." : "Registro guardado."), Boolean(warning));
   } catch (error) {
     notify(error.message, true);
   } finally {
@@ -1970,10 +2144,13 @@ async function deleteRecord(id, button) {
   button.setAttribute("aria-label", "Eliminando registro");
   button.innerHTML = '<span class="button-spinner" aria-hidden="true"></span>';
   try {
-    await managementRequest("delete", { module: activeView, id });
+    const result = await managementRequest("delete", { module: activeView, id });
     data[activeView] = data[activeView].filter((item) => item.id !== id);
     render(document.querySelector("#record-search")?.value || "");
-    notify("Registro eliminado.");
+    const warning = Array.isArray(result.notificationErrors) && result.notificationErrors.length
+      ? ` Registro eliminado, pero: ${result.notificationErrors.join(" ")}`
+      : "";
+    notify(warning || "Registro eliminado.", Boolean(warning));
   } catch (error) {
     notify(error.message, true);
   } finally {
@@ -2018,7 +2195,10 @@ function importBackup(file) {
         data = normalizeRemoteData(result.records);
         activeView = "dashboard";
         render();
-        notify("Respaldo importado al espacio compartido.");
+        const notificationWarning = Array.isArray(result.notificationErrors) && result.notificationErrors.length
+          ? ` El respaldo se importó, pero no se pudo avisar a los otros administradores: ${result.notificationErrors.join(" ")}`
+          : "";
+        notify(notificationWarning || "Respaldo importado al espacio compartido.", Boolean(notificationWarning));
       }).catch((error) => notify(`No se pudo importar el respaldo: ${error.message}`, true));
     } catch (error) {
       notify(`No se pudo importar el respaldo: ${error.message}`, true);
@@ -2221,6 +2401,26 @@ document.querySelector("#toggle-password").addEventListener("click", (event) => 
   event.currentTarget.setAttribute("aria-pressed", String(!isVisible));
 });
 document.querySelector("#profile-button").addEventListener("click", openProfileDialog);
+document.querySelector("#notification-button").addEventListener("click", () => {
+  notificationOverlay.hidden = false;
+  document.querySelector("#notification-button").setAttribute("aria-expanded", "true");
+  void loadNotifications(true);
+});
+document.querySelector("#close-notifications").addEventListener("click", () => {
+  notificationOverlay.hidden = true;
+  document.querySelector("#notification-button").setAttribute("aria-expanded", "false");
+});
+document.querySelector("#mark-all-notifications").addEventListener("click", markAllNotificationsRead);
+document.querySelector("#notification-list").addEventListener("click", (event) => {
+  const button = event.target.closest('[data-action="open-notification"]');
+  if (button) void openNotification(button);
+});
+notificationOverlay.addEventListener("click", (event) => {
+  if (event.target === notificationOverlay) {
+    notificationOverlay.hidden = true;
+    document.querySelector("#notification-button").setAttribute("aria-expanded", "false");
+  }
+});
 document.querySelector("#profile-form").addEventListener("submit", saveProfile);
 document.querySelector("#close-profile").addEventListener("click", closeProfileDialog);
 document.querySelector("#cancel-profile").addEventListener("click", closeProfileDialog);
@@ -2332,6 +2532,10 @@ modalOverlay.addEventListener("click", (event) => { if (event.target === modalOv
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if (!modalOverlay.hidden) closeModal();
+  else if (!notificationOverlay.hidden) {
+    notificationOverlay.hidden = true;
+    document.querySelector("#notification-button").setAttribute("aria-expanded", "false");
+  }
   else if (!document.querySelector("#profile-overlay").hidden) closeProfileDialog();
   else if (!document.querySelector("#calendar-event-overlay").hidden) closeCalendarEventDialog();
 });

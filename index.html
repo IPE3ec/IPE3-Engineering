@@ -14,7 +14,7 @@
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./assets/alma-icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="./assets/alma-192.png">
-    <link rel="stylesheet" href="./styles.css?v=34">
+    <link rel="stylesheet" href="./styles.css?v=36">
   </head>
   <body>
     <main class="auth-gate" id="auth-gate">
@@ -111,6 +111,9 @@
           <button class="icon-button menu-button" id="menu-button" type="button" aria-label="Abrir menú" aria-expanded="false">☰</button>
           <div class="breadcrumb"><span>IPE3</span><span class="breadcrumb-separator">/</span><strong id="current-section">Resumen</strong></div>
           <div class="topbar-actions">
+            <button class="icon-button notification-trigger" id="notification-button" type="button" aria-label="Notificaciones" aria-haspopup="dialog" aria-expanded="false">
+              <span aria-hidden="true">&#128276;</span><span class="notification-count" id="notification-count" hidden></span>
+            </button>
             <button class="button button-quiet" id="import-button" type="button">Importar respaldo</button>
             <button class="button button-quiet" id="export-button" type="button">Exportar respaldo</button>
             <button class="button button-primary" id="add-button" type="button"><span aria-hidden="true">+</span> Nuevo registro</button>
@@ -174,6 +177,19 @@
       </section>
     </div>
 
+    <div class="overlay" id="notification-overlay" hidden>
+      <section class="modal notification-modal" role="dialog" aria-modal="true" aria-labelledby="notification-title">
+        <div class="modal-heading">
+          <div><p class="eyebrow">IPE3 · ALMA AI</p><h2 id="notification-title">Notificaciones</h2></div>
+          <div class="notification-heading-actions">
+            <button class="text-button" id="mark-all-notifications" type="button" disabled>Marcar todas leídas</button>
+            <button class="icon-button" id="close-notifications" type="button" aria-label="Cerrar">×</button>
+          </div>
+        </div>
+        <div class="notifications-list" id="notification-list" aria-live="polite"></div>
+      </section>
+    </div>
+
     <div class="overlay" id="calendar-event-overlay" hidden>
       <section class="modal" role="dialog" aria-modal="true" aria-labelledby="calendar-event-title">
         <div class="modal-heading">
@@ -189,6 +205,11 @@
             <div class="form-field">
               <label for="calendar-event-client">Cliente</label>
               <select class="field-control" id="calendar-event-client" name="client"><option value="">Sin cliente</option></select>
+            </div>
+            <div class="form-field">
+              <label for="calendar-event-assignee">Correo del técnico asignado</label>
+              <input class="field-control" id="calendar-event-assignee" name="assigneeEmail" type="email" maxlength="254">
+              <small class="field-hint">Solo se notificará al correo de un técnico autorizado.</small>
             </div>
             <div class="form-field">
               <label for="calendar-event-date">Fecha</label>
@@ -222,6 +243,6 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="./config.js?v=34"></script>
-    <script src="./app.js?v=34" defer></script>
+    <script src="./app.js?v=36" defer></script>
   </body>
 </html>

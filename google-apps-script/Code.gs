@@ -123,7 +123,19 @@ function saveQuoteRequest_(data) {
     files.map((file) => file.name).join(", "),
   ]);
 
-  return { success: true, quoteId: quoteId };
+  const notification = deliverAlmaNotifications_(
+    getAlmaManagementSuperadmins_().concat(getAlmaManagementAdminEmails_()),
+    {
+      title: "Nueva solicitud de cotización",
+      message: "Se recibió una nueva solicitud de cotización (" + quoteId + ").",
+      view: "quotes",
+      recordId: quoteId,
+    },
+    "",
+    true,
+    false
+  );
+  return { success: true, quoteId: quoteId, notificationErrors: notification.errors };
 }
 
 function jsonOutput_(data) {
@@ -1111,6 +1123,270 @@ const ALMA_MANAGEMENT_FIELDS = {
   },
 };
 
+function authorizeAlmaEmailNotifications() {
+  MailApp.getRemainingDailyQuota();
+}
+
+function sendAlmaAccessDecisionEmail_(email, decision, role) {
+  const applicationUrl = "https://ipe3ec.github.io/IPE3-Engineering/";
+  const approved = decision === "approve";
+  const roleLabels = {
+    usuario: "Cliente",
+    tecnico: "Técnico",
+    admin: "Administrador",
+    superadmin: "Superadministrador",
+  };
+  const subject = approved ? "Acceso aprobado a ALMA AI" : "Actualización de tu solicitud a ALMA AI";
+  const body = approved
+    ? [
+      "Hola,",
+      "",
+      "Tu solicitud de acceso a ALMA AI fue aprobada por el equipo de IPE3.",
+      "Rol asignado: " + (roleLabels[role] || "Usuario") + ".",
+      "",
+      "Ingresa a la aplicación: " + applicationUrl,
+      "Usa el método de inicio de sesión con el que registraste tu cuenta.",
+      "",
+      "Por seguridad, nunca envíes tu contraseña, PIN ni datos biométricos por correo.",
+      "IPE3 Engineering",
+    ].join("\n")
+    : [
+      "Hola,",
+      "",
+      "El equipo de IPE3 actualizó tu solicitud de acceso a ALMA AI.",
+      "En este momento no fue aprobada. Si necesitas más información, contacta al equipo de IPE3.",
+      "",
+      "IPE3 Engineering",
+    ].join("\n");
+  MailApp.sendEmail({
+    to: email,
+    subject: subject,
+    body: body,
+    name: "IPE3 Engineering · ALMA AI",
+  });
+}
+
+function getAlmaNotificationsSheet_() {
+  const spreadsheet = getAlmaManagementSpreadsheet_();
+  let sheet = spreadsheet.getSheetByName("ALMA_Notificaciones");
+  if (!sheet) sheet = spreadsheet.insertSheet("ALMA_Notificaciones");
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(["id", "recipientEmail", "title", "message", "view", "recordId", "createdAt", "readAt", "actorEmail"]);
+  }
+  return sheet;
+}
+
+function deliverAlmaNotifications_(emails, details, actorEmail, sendEmail, allowUnapproved) {
+  const errors = [];
+  const normalizedActor = String(actorEmail || "").trim().toLowerCase();
+  const recipients = Array.from(new Set((emails || []).map(function (email) {
+    return String(email || "").trim().toLowerCase();
+  }))).filter(function (email) {
+    return email && email !== normalizedActor &&
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) &&
+      (allowUnapproved || getAlmaManagementRole_({ email: email }));
+  });
+  if (!recipients.length) return { inAppCount: 0, emailCount: 0, errors: errors };
+
+  const lock = LockService.getScriptLock();
+  let locked = false;
+  try {
+    lock.waitLock(10000);
+    locked = true;
+    const sheet = getAlmaNotificationsSheet_();
+    const createdAt = new Date().toISOString();
+    const rows = recipients.map(function (email) {
+      return [
+        Utilities.getUuid(),
+        safeSheetText_(email, 254),
+        safeSheetText_(details.title, 180),
+        safeSheetText_(details.message, 1000),
+        safeSheetText_(details.view, 60),
+        safeSheetText_(details.recordId, 100),
+        createdAt,
+        "",
+        safeSheetText_(normalizedActor, 254),
+      ];
+    });
+    sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+  } catch (error) {
+    errors.push("No se pudo guardar la notificación dentro de ALMA: " + (error && error.message ? error.message : String(error)));
+    console.error("ALMA: no se pudo guardar la notificación dentro de la aplicación.", error);
+  } finally {
+    if (locked) lock.releaseLock();
+  }
+
+  let emailCount = 0;
+  if (sendEmail) {
+    recipients.forEach(function (email) {
+      try {
+        MailApp.sendEmail({
+          to: email,
+          subject: "ALMA AI: " + String(details.title || "Actualización"),
+          body: [
+            String(details.message || ""),
+            "",
+            "Abre ALMA AI: https://ipe3ec.github.io/IPE3-Engineering/",
+            "",
+            "Por seguridad, no compartas tu contraseña, PIN ni datos biométricos.",
+            "IPE3 Engineering",
+          ].join("\n"),
+          name: "IPE3 Engineering · ALMA AI",
+        });
+        emailCount += 1;
+      } catch (error) {
+        errors.push("No se pudo enviar un correo de notificación: " + (error && error.message ? error.message : String(error)));
+        console.error("ALMA: no se pudo enviar un correo de notificación.", error);
+      }
+    });
+  }
+  return { inAppCount: errors.some(function (message) { return message.indexOf("No se pudo guardar") === 0; }) ? 0 : recipients.length, emailCount: emailCount, errors: errors };
+}
+
+function listAlmaNotifications_(identity) {
+  const sheet = getAlmaManagementSpreadsheet_().getSheetByName("ALMA_Notificaciones");
+  if (!sheet || sheet.getLastRow() < 2) return { success: true, notifications: [], unreadCount: 0 };
+  const email = String(identity.email || "").trim().toLowerCase();
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 9).getDisplayValues()
+    .filter(function (row) { return String(row[1] || "").trim().toLowerCase() === email; })
+    .slice(-100)
+    .reverse()
+    .map(function (row) {
+      return {
+        id: row[0],
+        title: row[2],
+        message: row[3],
+        view: row[4],
+        recordId: row[5],
+        createdAt: row[6],
+        read: Boolean(row[7]),
+      };
+    });
+  return {
+    success: true,
+    notifications: rows,
+    unreadCount: rows.filter(function (notification) { return !notification.read; }).length,
+  };
+}
+
+function markAlmaNotificationsRead_(identity, data) {
+  const ids = Array.isArray(data.ids) ? data.ids.map(String).slice(0, 100) : [];
+  const markAll = data.all === true;
+  if (!ids.length && !markAll) throw new Error("Selecciona las notificaciones que quieres marcar como leídas.");
+  const email = String(identity.email || "").trim().toLowerCase();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getAlmaManagementSpreadsheet_().getSheetByName("ALMA_Notificaciones");
+    if (!sheet || sheet.getLastRow() < 2) return { success: true, updated: 0 };
+    const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 9).getDisplayValues();
+    const selected = new Set(ids);
+    const readAt = new Date().toISOString();
+    let updated = 0;
+    rows.forEach(function (row, index) {
+      if (String(row[1] || "").trim().toLowerCase() !== email || row[7]) return;
+      if (!markAll && !selected.has(row[0])) return;
+      sheet.getRange(index + 2, 8).setValue(readAt);
+      updated += 1;
+    });
+    return { success: true, updated: updated };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getAlmaExistingRecordForNotification_(module, id) {
+  if (!id) return null;
+  if (module === "quotes") {
+    return readAlmaQuotes_(getAlmaManagementSpreadsheet_()).find(function (record) {
+      return record.id === id || record.code === id;
+    }) || null;
+  }
+  if (!ALMA_MANAGEMENT_SHEETS[module]) return null;
+  return readAlmaModuleSheet_(getAlmaManagementSpreadsheet_(), module).find(function (record) {
+    return record.id === id;
+  }) || null;
+}
+
+function dispatchAlmaRecordNotifications_(identity, module, event, previous, record) {
+  const actorRole = getAlmaManagementRole_(identity);
+  const admins = getAlmaManagementSuperadmins_().concat(getAlmaManagementAdminEmails_());
+  const moduleLabels = {
+    clients: "cliente",
+    quotes: "cotización",
+    projects: "proyecto",
+    tasks: "actividad",
+    equipment: "equipo",
+    expenses: "gasto",
+    products: "producto",
+  };
+  const nameFields = { clients: "name", quotes: "code", projects: "name", tasks: "title", equipment: "name", expenses: "description", products: "name" };
+  const assignmentFields = { projects: "manager", tasks: "assignee", equipment: "assignedTo" };
+  const label = String((record || previous || {})[nameFields[module]] || moduleLabels[module] || "registro").slice(0, 100);
+  const actionLabels = { created: "creó", updated: "actualizó", deleted: "eliminó" };
+  const moduleLabel = moduleLabels[module] || "registro";
+  const details = {
+    title: (event === "created" ? "Nuevo " : event === "deleted" ? "Eliminación de " : "Actualización de ") + moduleLabel,
+    message: (actorRole === "usuario" ? "Un cliente" : actorRole === "tecnico" ? "Un técnico" : "Un administrador") +
+      " " + actionLabels[event] + " " + moduleLabel + " «" + label + "».",
+    view: module === "quotes" ? "quotes" : module,
+    recordId: String((record || previous || {}).id || ""),
+  };
+  const recipients = [];
+  const oldRecord = previous || {};
+  const nextRecord = record || {};
+  const statusChanged = String(oldRecord.status || "") !== String(nextRecord.status || "");
+  const notesChanged = String(oldRecord.notes || "") !== String(nextRecord.notes || "");
+  let important = event !== "updated" || statusChanged || notesChanged;
+  let unassignedRecipient = false;
+
+  if (module === "quotes") {
+    if (actorRole === "usuario") recipients.push.apply(recipients, admins);
+    else {
+      const ownerEmail = String(nextRecord.ownerEmail || oldRecord.ownerEmail || "").trim().toLowerCase();
+      if (ownerEmail && getAlmaManagementRole_({ email: ownerEmail }) === "usuario") recipients.push(ownerEmail);
+      important = event !== "updated" || statusChanged || notesChanged;
+    }
+  } else if (assignmentFields[module]) {
+    const field = assignmentFields[module];
+    const technicians = getAlmaManagementTechnicians_().map(function (email) {
+      return String(email || "").trim().toLowerCase();
+    });
+    [oldRecord[field], nextRecord[field]].forEach(function (value) {
+      const email = String(value || "").trim().toLowerCase();
+      if (email && technicians.indexOf(email) >= 0) recipients.push(email);
+      else if (email) unassignedRecipient = true;
+    });
+    if (actorRole === "tecnico") recipients.push.apply(recipients, admins);
+    important = event !== "updated" || statusChanged ||
+      String(oldRecord[field] || "").trim().toLowerCase() !== String(nextRecord[field] || "").trim().toLowerCase() ||
+      notesChanged;
+  } else if (module === "clients" && actorRole !== "usuario" && actorRole !== "tecnico") {
+    const clientEmail = String(nextRecord.email || oldRecord.email || "").trim().toLowerCase();
+    if (clientEmail && getAlmaManagementRole_({ email: clientEmail }) === "usuario") recipients.push(clientEmail);
+    recipients.push.apply(recipients, admins);
+  } else {
+    recipients.push.apply(recipients, admins);
+    if (actorRole === "usuario" || actorRole === "tecnico") important = event !== "updated" || statusChanged || notesChanged;
+  }
+
+  const delivery = deliverAlmaNotifications_(recipients, details, identity.email, important, false);
+  if (unassignedRecipient) {
+    delivery.errors.push("El responsable no coincide con el correo registrado de un técnico; no se le notificó.");
+  }
+  return delivery;
+}
+
+function notifyAlmaAdminOperation_(identity, title, message, view) {
+  const admins = getAlmaManagementSuperadmins_().concat(getAlmaManagementAdminEmails_());
+  return deliverAlmaNotifications_(admins, {
+    title: title,
+    message: message,
+    view: view || "dashboard",
+    recordId: "",
+  }, identity.email, false, false);
+}
+
 function handleAlmaManagementRequest_(data) {
   const identity = verifyRewardsIdentity_(data.idToken);
   const action = String(data.action || "");
@@ -1142,9 +1418,12 @@ function handleAlmaManagementRequest_(data) {
     requireAlmaManagementAdmin_(identity);
     return resolveAlmaAccessRequest_(identity, data);
   }
+  if (action === "listNotifications") return listAlmaNotifications_(identity);
+  if (action === "markNotificationsRead") return markAlmaNotificationsRead_(identity, data);
 
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
+  let locked = true;
   try {
     if (action === "upsert") {
       const role = getAlmaManagementRole_(identity);
@@ -1155,6 +1434,7 @@ function handleAlmaManagementRequest_(data) {
         throw new Error("El perfil técnico no puede modificar este módulo.");
       }
       const record = normalizeAlmaManagementRecord_(data.module, data.record);
+      const previous = getAlmaExistingRecordForNotification_(data.module, record.id || record.code);
       if (role === "usuario") {
         const existingQuote = readAlmaQuotes_(getAlmaManagementSpreadsheet_()).some(function (quote) {
           return quote.id === record.id || quote.code === record.code;
@@ -1168,7 +1448,15 @@ function handleAlmaManagementRequest_(data) {
       upsertAlmaManagementRecord_(data.module, record);
       if (data.module === "quotes") record.id = record.code || record.id;
       logAlmaManagementAction_(identity, action, data.module, record.id);
-      return { success: true, record: record };
+      lock.releaseLock();
+      locked = false;
+      try {
+        const delivery = dispatchAlmaRecordNotifications_(identity, data.module, previous ? "updated" : "created", previous, record);
+        return { success: true, record: record, notificationErrors: delivery.errors };
+      } catch (error) {
+        console.error("ALMA: el registro se guardó, pero no se pudieron procesar todas las notificaciones.", error);
+        return { success: true, record: record, notificationErrors: ["El registro se guardó, pero no se pudieron procesar las notificaciones: " + (error && error.message ? error.message : String(error))] };
+      }
     }
     if (action === "delete") {
       const role = getAlmaManagementRole_(identity);
@@ -1176,9 +1464,18 @@ function handleAlmaManagementRequest_(data) {
       if (role === "tecnico" && ["projects", "tasks", "equipment"].indexOf(data.module) < 0) {
         throw new Error("El perfil técnico no puede eliminar este módulo.");
       }
+      const previous = getAlmaExistingRecordForNotification_(data.module, String(data.id || ""));
       deleteAlmaManagementRecord_(data.module, data.id);
       logAlmaManagementAction_(identity, action, data.module, data.id);
-      return { success: true };
+      lock.releaseLock();
+      locked = false;
+      try {
+        const delivery = dispatchAlmaRecordNotifications_(identity, data.module, "deleted", previous, null);
+        return { success: true, notificationErrors: delivery.errors };
+      } catch (error) {
+        console.error("ALMA: el registro se eliminó, pero no se pudieron procesar todas las notificaciones.", error);
+        return { success: true, notificationErrors: ["El registro se eliminó, pero no se pudieron procesar las notificaciones: " + (error && error.message ? error.message : String(error))] };
+      }
     }
     if (action === "importDirectories") {
       if (["usuario", "tecnico"].indexOf(getAlmaManagementRole_(identity)) >= 0) {
@@ -1186,10 +1483,19 @@ function handleAlmaManagementRequest_(data) {
       }
       const imported = importAlmaDirectories_(data);
       logAlmaManagementAction_(identity, action, "clients,projects", "");
+      lock.releaseLock();
+      locked = false;
+      const delivery = notifyAlmaAdminOperation_(
+        identity,
+        "Directorios importados",
+        "Se importaron " + imported.clients + " clientes y " + imported.projects + " proyectos a ALMA.",
+        "clients"
+      );
       return {
         success: true,
         imported: imported,
         records: getAlmaManagementRecords_(),
+        notificationErrors: delivery.errors,
       };
     }
     if (action === "importProducts") {
@@ -1202,7 +1508,15 @@ function handleAlmaManagementRequest_(data) {
       });
       if (products.length) batchUpsertAlmaManagementRecords_("products", products);
       logAlmaManagementAction_(identity, action, "products", String(products.length));
-      return { success: true, imported: products.length };
+      lock.releaseLock();
+      locked = false;
+      const delivery = notifyAlmaAdminOperation_(
+        identity,
+        "Catálogo actualizado",
+        "Se importaron " + products.length + " productos a ALMA.",
+        "products"
+      );
+      return { success: true, imported: products.length, notificationErrors: delivery.errors };
     }
     if (action === "restore") {
       if (["usuario", "tecnico"].indexOf(getAlmaManagementRole_(identity)) >= 0) {
@@ -1210,11 +1524,19 @@ function handleAlmaManagementRequest_(data) {
       }
       restoreAlmaManagementRecords_(data.records);
       logAlmaManagementAction_(identity, action, "all", "");
-      return { success: true, records: getAlmaManagementRecords_() };
+      lock.releaseLock();
+      locked = false;
+      const delivery = notifyAlmaAdminOperation_(
+        identity,
+        "Respaldo restaurado",
+        "Se restauró un respaldo de datos en ALMA.",
+        "dashboard"
+      );
+      return { success: true, records: getAlmaManagementRecords_(), notificationErrors: delivery.errors };
     }
     throw new Error("Acción de gestión no válida.");
   } finally {
-    lock.releaseLock();
+    if (locked) lock.releaseLock();
   }
 }
 
@@ -1516,6 +1838,7 @@ function resolveAlmaAccessRequest_(identity, data) {
 
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
+  let result;
   try {
     const sheet = getAlmaAccessRequestsSheet_(false);
     if (!sheet) throw new Error("La solicitud ya fue atendida o no existe.");
@@ -1541,10 +1864,30 @@ function resolveAlmaAccessRequest_(identity, data) {
       now,
     ]]);
     logAlmaManagementAction_(identity, "resolveAccessRequest", "accessRequests", email);
-    return { success: true, status: decision === "approve" ? "approved" : "rejected" };
+    result = { success: true, status: decision === "approve" ? "approved" : "rejected" };
   } finally {
     lock.releaseLock();
   }
+  const inAppDetails = {
+    title: decision === "approve" ? "Acceso aprobado" : "Solicitud de acceso rechazada",
+    message: decision === "approve"
+      ? "Tu acceso a ALMA AI fue aprobado con el rol " + role + "."
+      : "Tu solicitud de acceso a ALMA AI fue rechazada. Contacta al administrador si necesitas una revisión.",
+    view: "dashboard",
+    recordId: "",
+  };
+  const inAppDelivery = deliverAlmaNotifications_([email], inAppDetails, identity.email, false, true);
+  result.inAppNotificationSent = inAppDelivery.inAppCount > 0;
+  if (inAppDelivery.errors.length) result.inAppNotificationError = inAppDelivery.errors.join(" ");
+  try {
+    sendAlmaAccessDecisionEmail_(email, decision, role);
+    result.notificationSent = true;
+  } catch (error) {
+    result.notificationSent = false;
+    result.notificationError = error && error.message ? error.message : String(error);
+    console.error("ALMA: no se pudo enviar el correo de decisión de acceso.", error);
+  }
+  return result;
 }
 
 function getAlmaManagementRecords_() {

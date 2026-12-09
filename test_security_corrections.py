@@ -61,9 +61,12 @@ class SecurityCorrectionsTests(unittest.TestCase):
         self.assertIn('usuario: ["dashboard", "quotes"]', app)
         self.assertIn("document.querySelector(\"#import-button\").hidden = !isAdmin;", app)
         self.assertIn("document.querySelector(\"#export-button\").hidden = !isAdmin;", app)
+        self.assertNotIn('superadmin: "administrator"', app)
         self.assertIn('body[data-role-theme="administrator"]', styles)
         self.assertIn('body[data-role-theme="client"]', styles)
         self.assertIn('body[data-role-theme="technician"]', styles)
+        self.assertIn("--bg: #f3f5f7;", styles)
+        self.assertIn("color-scheme: light;", styles)
         self.assertIn(".nav-item[hidden] { display: none; }", styles)
 
     def test_user_directory_is_superadmin_only_and_includes_request_statuses(self):
@@ -77,6 +80,45 @@ class SecurityCorrectionsTests(unittest.TestCase):
         self.assertIn('superadmin: ["dashboard", "users"', app)
         self.assertIn('data-view="users"', index)
         self.assertIn('["Aprobada", "Pendiente", "Rechazada", "Sin acceso"]', app)
+
+    def test_access_decisions_send_email_and_report_delivery_failures(self):
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        for path in (
+            ROOT / "google-apps-script" / "Code.gs",
+            ROOT / "google-apps-script" / "Management.gs",
+        ):
+            code = path.read_text(encoding="utf-8")
+            self.assertIn("function authorizeAlmaEmailNotifications()", code)
+            self.assertIn("MailApp.sendEmail({", code)
+            self.assertIn("sendAlmaAccessDecisionEmail_(email, decision, role)", code)
+            self.assertIn("result.notificationError", code)
+        self.assertIn("result.notificationSent", app)
+        self.assertIn("Enviamos una notificación a ${email}.", app)
+
+    def test_role_notifications_are_private_and_use_authorized_assignees(self):
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        index = (ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="notification-button"', index)
+        self.assertIn('managementRequest("listNotifications")', app)
+        self.assertIn('managementRequest("markNotificationsRead"', app)
+        self.assertIn("setInterval(() =>", app)
+        for path in (
+            ROOT / "google-apps-script" / "Code.gs",
+            ROOT / "google-apps-script" / "Management.gs",
+        ):
+            code = path.read_text(encoding="utf-8")
+            self.assertIn('if (action === "listNotifications")', code)
+            self.assertIn('row[1] || "").trim().toLowerCase() === email', code)
+            self.assertIn("getAlmaManagementTechnicians_()", code)
+            self.assertIn("function dispatchAlmaRecordNotifications_", code)
+            self.assertIn("function markAlmaNotificationsRead_", code)
+        calendar = (ROOT / "google-apps-script" / "Calendar.gs").read_text(encoding="utf-8")
+        self.assertIn("assigneeEmail", calendar)
+        self.assertIn("dispatchAlmaCalendarNotification_", calendar)
+        self.assertIn("getAlmaManagementTechnicians_().indexOf(assigneeEmail)", calendar)
+        code = (ROOT / "google-apps-script" / "Code.gs").read_text(encoding="utf-8")
+        self.assertIn("Nueva solicitud de cotización", code)
+        self.assertIn("notifyAlmaAdminOperation_", code)
 
 
 if __name__ == "__main__":
