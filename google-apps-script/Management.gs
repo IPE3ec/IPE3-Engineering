@@ -43,14 +43,24 @@ const ALMA_MANAGEMENT_FIELDS = {
 
 function handleAlmaManagementRequest_(data) {
   const identity = verifyRewardsIdentity_(data.idToken);
-  requireAlmaManagementAdmin_(identity);
   const action = String(data.action || "");
+
+  if (action === "accessStatus" || action === "requestAccess") {
+    return handleAlmaAccessRequest_(identity, action);
+  }
+  requireAlmaManagementAdmin_(identity);
 
   if (action === "bootstrap") {
     return { success: true, records: getAlmaManagementRecords_() };
   }
   if (["calendarList", "calendarUpsert", "calendarDelete"].indexOf(action) >= 0) {
     return handleAlmaCalendarRequest_(action, data, identity);
+  }
+  if (action === "listAccessRequests") {
+    return listAlmaAccessRequests_();
+  }
+  if (action === "resolveAccessRequest") {
+    return resolveAlmaAccessRequest_(identity, data);
   }
 
   const lock = LockService.getScriptLock();
@@ -88,17 +98,168 @@ function handleAlmaManagementRequest_(data) {
 }
 
 function requireAlmaManagementAdmin_(identity) {
+  if (!getAlmaManagementAdminEmails_().length) {
+    throw new Error("Configura ALMA_ADMIN_EMAILS en Apps Script para autorizar administradores.");
+  }
+  if (!isAlmaManagementAdmin_(identity)) {
+    throw new Error("Esta cuenta no está autorizada para administrar ALMA AI.");
+  }
+}
+
+function getAlmaManagementAdminEmails_() {
   const properties = PropertiesService.getScriptProperties();
   const configured = properties.getProperty("ALMA_ADMIN_EMAILS") ||
     properties.getProperty("REWARD_ADMIN_EMAILS");
-  if (!configured) {
-    throw new Error("Configura ALMA_ADMIN_EMAILS en Apps Script para autorizar administradores.");
-  }
-  const allowed = configured.split(",")
+  return configured ? configured.split(",")
     .map(function (email) { return email.trim().toLowerCase(); })
-    .filter(Boolean);
-  if (allowed.indexOf(identity.email) < 0) {
-    throw new Error("Esta cuenta no está autorizada para administrar ALMA AI.");
+    .filter(Boolean) : [];
+}
+
+function isAlmaManagementAdmin_(identity) {
+  return getAlmaManagementAdminEmails_().indexOf(identity.email) >= 0;
+}
+
+function handleAlmaAccessRequest_(identity, action) {
+  if (!getAlmaManagementAdminEmails_().length) {
+    throw new Error("Configura ALMA_ADMIN_EMAILS en Apps Script para habilitar las solicitudes de acceso.");
+  }
+  if (isAlmaManagementAdmin_(identity)) return { success: true, status: "approved" };
+
+  if (action === "accessStatus") {
+    const sheet = getAlmaAccessRequestsSheet_(false);
+    const request = sheet ? findAlmaAccessRequest_(sheet, identity.email) : null;
+    const status = !request || request.status === "Aprobada"
+      ? "notRequested"
+      : request.status === "Pendiente" ? "pending" : "rejected";
+    return { success: true, status: status, requestedAt: request ? request.requestedAt : "" };
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getAlmaAccessRequestsSheet_(true);
+    const current = findAlmaAccessRequest_(sheet, identity.email);
+    if (current && current.status === "Pendiente") {
+      sheet.getRange(current.rowNumber, 2).setValue(safeSheetText_(identity.name, 180));
+      return { success: true, status: "pending", requestedAt: current.requestedAt };
+    }
+
+    const now = new Date().toISOString();
+    const values = [
+      safeSheetText_(identity.email, 254),
+      safeSheetText_(identity.name, 180),
+      "Pendiente",
+      now,
+      now,
+      "",
+      "",
+    ];
+    if (current) sheet.getRange(current.rowNumber, 1, 1, values.length).setValues([values]);
+    else sheet.appendRow(values);
+    return { success: true, status: "pending", requestedAt: now };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getAlmaAccessRequestsSheet_(createIfMissing) {
+  if (!createIfMissing && !PropertiesService.getScriptProperties().getProperty("SPREADSHEET_ID")) {
+    return null;
+  }
+  const spreadsheet = getAlmaManagementSpreadsheet_();
+  const headers = ["email", "name", "status", "requested_at", "updated_at", "decided_by", "decided_at"];
+  let sheet = spreadsheet.getSheetByName("ALMA_Solicitudes");
+  if (!sheet) {
+    if (!createIfMissing) return null;
+    sheet = spreadsheet.insertSheet("ALMA_Solicitudes");
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sheet.setFrozenRows(1);
+    return sheet;
+  }
+  if (sheet.getLastRow() === 0) {
+    if (!createIfMissing) return null;
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sheet.setFrozenRows(1);
+    return sheet;
+  }
+  const existingHeaders = sheet.getRange(1, 1, 1, headers.length).getDisplayValues()[0];
+  if (headers.join("|") !== existingHeaders.join("|")) {
+    throw new Error("La hoja ALMA_Solicitudes tiene encabezados inesperados.");
+  }
+  return sheet;
+}
+
+function findAlmaAccessRequest_(sheet, email) {
+  const rowCount = sheet.getLastRow() - 1;
+  if (rowCount < 1) return null;
+  const rows = sheet.getRange(2, 1, rowCount, 7).getDisplayValues();
+  const normalizedEmail = email.toLowerCase();
+  for (let index = 0; index < rows.length; index += 1) {
+    if (String(rows[index][0]).trim().toLowerCase() !== normalizedEmail) continue;
+    return {
+      rowNumber: index + 2,
+      email: rows[index][0],
+      name: rows[index][1],
+      status: rows[index][2],
+      requestedAt: rows[index][3],
+      updatedAt: rows[index][4],
+      decidedBy: rows[index][5],
+      decidedAt: rows[index][6],
+    };
+  }
+  return null;
+}
+
+function listAlmaAccessRequests_() {
+  const sheet = getAlmaAccessRequestsSheet_(false);
+  if (!sheet) return { success: true, requests: [] };
+  const rowCount = sheet.getLastRow() - 1;
+  if (rowCount < 1) return { success: true, requests: [] };
+  const requests = sheet.getRange(2, 1, rowCount, 7).getDisplayValues()
+    .filter(function (row) { return row[0] && row[2] === "Pendiente"; })
+    .map(function (row) {
+      return { email: row[0], name: row[1], requestedAt: row[3] };
+    })
+    .sort(function (left, right) { return left.requestedAt.localeCompare(right.requestedAt); });
+  return { success: true, requests: requests };
+}
+
+function resolveAlmaAccessRequest_(identity, data) {
+  const email = String(data.email || "").trim().toLowerCase();
+  const decision = String(data.decision || "");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("El correo de la solicitud no es válido.");
+  if (decision !== "approve" && decision !== "reject") throw new Error("La decisión de acceso no es válida.");
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getAlmaAccessRequestsSheet_(false);
+    if (!sheet) throw new Error("La solicitud ya fue atendida o no existe.");
+    const request = findAlmaAccessRequest_(sheet, email);
+    if (!request || request.status !== "Pendiente") {
+      throw new Error("La solicitud ya fue atendida o no existe.");
+    }
+
+    if (decision === "approve") {
+      const properties = PropertiesService.getScriptProperties();
+      const admins = getAlmaManagementAdminEmails_();
+      if (admins.indexOf(email) < 0) {
+        properties.setProperty("ALMA_ADMIN_EMAILS", admins.concat([email]).join(","));
+      }
+    }
+
+    const now = new Date().toISOString();
+    sheet.getRange(request.rowNumber, 3, 1, 5).setValues([[
+      decision === "approve" ? "Aprobada" : "Rechazada",
+      request.requestedAt,
+      now,
+      safeSheetText_(identity.email, 254),
+      now,
+    ]]);
+    logAlmaManagementAction_(identity, "resolveAccessRequest", "accessRequests", email);
+    return { success: true, status: decision === "approve" ? "approved" : "rejected" };
+  } finally {
+    lock.releaseLock();
   }
 }
 
