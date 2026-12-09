@@ -51,9 +51,11 @@ function handleAlmaManagementRequest_(data) {
   requireAlmaManagementAccess_(identity);
 
   if (action === "bootstrap") {
-    return { success: true, records: getAlmaManagementRecords_() };
+    const role = getAlmaManagementRole_(identity);
+    return { success: true, role: role, records: getAlmaRoleScopedRecords_(role) };
   }
   if (["calendarList", "calendarUpsert", "calendarDelete"].indexOf(action) >= 0) {
+    if (getAlmaManagementRole_(identity) === "usuario") throw new Error("Los usuarios clientes no tienen acceso al calendario operativo.");
     return handleAlmaCalendarRequest_(action, data, identity);
   }
   if (action === "listAccessRequests") {
@@ -69,17 +71,24 @@ function handleAlmaManagementRequest_(data) {
   lock.waitLock(10000);
   try {
     if (action === "upsert") {
+      const role = getAlmaManagementRole_(identity);
+      if (role === "usuario" && data.module !== "quotes") throw new Error("Los usuarios solo pueden solicitar o actualizar cotizaciones propias.");
+      if (role === "tecnico" && ["projects", "tasks", "equipment"].indexOf(data.module) < 0) throw new Error("El perfil técnico no puede modificar este módulo.");
       const record = normalizeAlmaManagementRecord_(data.module, data.record);
       upsertAlmaManagementRecord_(data.module, record);
       logAlmaManagementAction_(identity, action, data.module, record.id);
       return { success: true };
     }
     if (action === "delete") {
+      const role = getAlmaManagementRole_(identity);
+      if (role === "usuario") throw new Error("Los usuarios clientes no pueden eliminar cotizaciones.");
+      if (role === "tecnico" && ["projects", "tasks", "equipment"].indexOf(data.module) < 0) throw new Error("El perfil técnico no puede eliminar este módulo.");
       deleteAlmaManagementRecord_(data.module, data.id);
       logAlmaManagementAction_(identity, action, data.module, data.id);
       return { success: true };
     }
     if (action === "importDirectories") {
+      if (["usuario", "tecnico"].indexOf(getAlmaManagementRole_(identity)) >= 0) throw new Error("Este perfil no puede importar directorios.");
       const imported = importAlmaDirectories_(data);
       logAlmaManagementAction_(identity, action, "clients,projects", "");
       return {
@@ -89,6 +98,7 @@ function handleAlmaManagementRequest_(data) {
       };
     }
     if (action === "restore") {
+      if (["usuario", "tecnico"].indexOf(getAlmaManagementRole_(identity)) >= 0) throw new Error("Este perfil no puede restaurar respaldos.");
       restoreAlmaManagementRecords_(data.records);
       logAlmaManagementAction_(identity, action, "all", "");
       return { success: true, records: getAlmaManagementRecords_() };
@@ -100,16 +110,19 @@ function handleAlmaManagementRequest_(data) {
 }
 
 function requireAlmaManagementAdmin_(identity) {
-  if (!getAlmaManagementAdminEmails_().length) {
-    throw new Error("Configura ALMA_ADMIN_EMAILS en Apps Script para autorizar administradores.");
-  }
-  if (!isAlmaManagementAdmin_(identity)) {
+  if (!["superadmin", "admin"].includes(getAlmaManagementRole_(identity))) {
     throw new Error("Esta cuenta no está autorizada para administrar ALMA AI.");
   }
 }
 
+function requireAlmaSuperadmin_(identity) {
+  if (getAlmaManagementRole_(identity) !== "superadmin") {
+    throw new Error("Solo el superadministrador puede cambiar roles y configuraciones.");
+  }
+}
+
 function requireAlmaManagementAccess_(identity) {
-  if (isAlmaManagementAdmin_(identity) || isAlmaManagementApproved_(identity)) return;
+  if (getAlmaManagementRole_(identity)) return;
   throw new Error("Esta cuenta no tiene acceso aprobado a ALMA AI.");
 }
 
@@ -137,6 +150,52 @@ function isAlmaManagementApproved_(identity) {
   return getAlmaManagementApprovedEmails_().indexOf(identity.email) >= 0;
 }
 
+function getAlmaManagementSuperadmins_() {
+  const configured = PropertiesService.getScriptProperties().getProperty("ALMA_SUPERADMIN_EMAILS");
+  return configured ? configured.split(",").map(function (email) { return email.trim().toLowerCase(); }).filter(Boolean) : [];
+}
+
+function getAlmaManagementTechnicians_() {
+  const configured = PropertiesService.getScriptProperties().getProperty("ALMA_TECHNICIAN_EMAILS");
+  return configured ? configured.split(",").map(function (email) { return email.trim().toLowerCase(); }).filter(Boolean) : [];
+}
+
+function getAlmaManagementRole_(identity) {
+  if (getAlmaManagementSuperadmins_().indexOf(identity.email) >= 0) return "superadmin";
+  if (isAlmaManagementAdmin_(identity)) return "admin";
+  if (getAlmaManagementTechnicians_().indexOf(identity.email) >= 0) return "tecnico";
+  if (isAlmaManagementApproved_(identity)) return "usuario";
+  return "";
+}
+
+function setAlmaManagementRole_(email, role) {
+  const properties = PropertiesService.getScriptProperties();
+  const superadmins = getAlmaManagementSuperadmins_().filter(function (item) { return item !== email; });
+  const admins = getAlmaManagementAdminEmails_().filter(function (item) { return item !== email; });
+  const technicians = getAlmaManagementTechnicians_().filter(function (item) { return item !== email; });
+  const approved = getAlmaManagementApprovedEmails_().filter(function (item) { return item !== email; });
+  if (role === "superadmin") superadmins.push(email);
+  if (role === "admin") admins.push(email);
+  if (role === "tecnico") technicians.push(email);
+  if (role === "usuario" || role === "tecnico") approved.push(email);
+  if (superadmins.length) properties.setProperty("ALMA_SUPERADMIN_EMAILS", superadmins.join(","));
+  else properties.deleteProperty("ALMA_SUPERADMIN_EMAILS");
+  if (admins.length) properties.setProperty("ALMA_ADMIN_EMAILS", admins.join(","));
+  else properties.deleteProperty("ALMA_ADMIN_EMAILS");
+  if (technicians.length) properties.setProperty("ALMA_TECHNICIAN_EMAILS", technicians.join(","));
+  else properties.deleteProperty("ALMA_TECHNICIAN_EMAILS");
+  if (approved.length) properties.setProperty("ALMA_APPROVED_EMAILS", approved.join(","));
+  else properties.deleteProperty("ALMA_APPROVED_EMAILS");
+}
+
+function getAlmaRoleScopedRecords_(role) {
+  const records = getAlmaManagementRecords_();
+  if (role === "superadmin" || role === "admin") return records;
+  if (role === "tecnico") return { projects: records.projects || [], tasks: records.tasks || [], equipment: records.equipment || [], quotes: [], clients: [], expenses: [], products: [] };
+  if (role === "usuario") return { quotes: records.quotes || [], projects: [], tasks: [], equipment: [], clients: [], expenses: [], products: [] };
+  return {};
+}
+
 function ensureAlmaManagementApprovedEmail_(email) {
   const properties = PropertiesService.getScriptProperties();
   const approved = getAlmaManagementApprovedEmails_();
@@ -158,7 +217,8 @@ function handleAlmaAccessRequest_(identity, action) {
   if (!getAlmaManagementAdminEmails_().length) {
     throw new Error("Configura ALMA_ADMIN_EMAILS en Apps Script para habilitar las solicitudes de acceso.");
   }
-  if (isAlmaManagementAdmin_(identity)) return { success: true, status: "approved" };
+  const existingRole = getAlmaManagementRole_(identity);
+  if (existingRole) return { success: true, status: "approved", role: existingRole };
 
   if (action === "accessStatus") {
     const sheet = getAlmaAccessRequestsSheet_(false);
@@ -272,8 +332,11 @@ function listAlmaAccessRequests_() {
 function resolveAlmaAccessRequest_(identity, data) {
   const email = String(data.email || "").trim().toLowerCase();
   const decision = String(data.decision || "");
+  const role = String(data.role || "usuario");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("El correo de la solicitud no es válido.");
   if (decision !== "approve" && decision !== "reject") throw new Error("La decisión de acceso no es válida.");
+  if (["usuario", "tecnico", "admin", "superadmin"].indexOf(role) < 0) throw new Error("El rol seleccionado no es válido.");
+  if (role === "superadmin" || role === "admin") requireAlmaSuperadmin_(identity);
 
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -287,8 +350,10 @@ function resolveAlmaAccessRequest_(identity, data) {
 
     if (decision === "approve") {
       ensureAlmaManagementApprovedEmail_(email);
+      setAlmaManagementRole_(email, role);
     } else {
       removeAlmaManagementApprovedEmail_(email);
+      setAlmaManagementRole_(email, "");
     }
 
     const now = new Date().toISOString();

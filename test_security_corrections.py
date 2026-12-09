@@ -26,6 +26,17 @@ class SecurityCorrectionsTests(unittest.TestCase):
         self.assertIn("python3 -m unittest -v", workflow)
         self.assertIn("cd whatsapp-cloud-api", workflow)
 
+    def test_role_separation_exists_in_backend_and_frontend(self):
+        code = (ROOT / "google-apps-script" / "Code.gs").read_text(encoding="utf-8")
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        self.assertIn("ALMA_SUPERADMIN_EMAILS", code)
+        self.assertIn("ALMA_TECHNICIAN_EMAILS", code)
+        self.assertIn('return "superadmin"', code)
+        self.assertIn('return "tecnico"', code)
+        self.assertIn('return "usuario"', code)
+        self.assertIn("applyRoleNavigation", app)
+        self.assertIn("Usuario cliente", app)
+
 
 if __name__ == "__main__":
     unittest.main()

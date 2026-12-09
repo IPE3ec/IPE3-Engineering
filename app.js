@@ -170,6 +170,7 @@ const formFields = document.querySelector("#form-fields");
 const toast = document.querySelector("#toast");
 const sidebar = document.querySelector("#sidebar");
 let activeView = "dashboard";
+let currentRole = "";
 let editingRecordId = null;
 let toastTimer;
 let data = EMPTY_DATA();
@@ -366,12 +367,13 @@ async function resolveAccessRequest(button) {
   const email = button.dataset.email;
   const decision = button.dataset.decision;
   if (!email || !["approve", "reject"].includes(decision)) return;
+  const role = button.closest(".access-request-row")?.querySelector(".access-request-role")?.value || "usuario";
   const actionLabel = decision === "approve" ? "aprobar" : "rechazar";
-  if (!window.confirm(`¿${actionLabel} el acceso de ${email}? ${decision === "approve" ? "Tendrá acceso completo a ALMA AI." : ""}`)) return;
+  if (!window.confirm(`¿${actionLabel} el acceso de ${email}? ${decision === "approve" ? `Se asignará el rol ${role}.` : ""}`)) return;
 
   button.disabled = true;
   try {
-    await managementRequest("resolveAccessRequest", { email, decision });
+    await managementRequest("resolveAccessRequest", { email, decision, role });
     notify(decision === "approve" ? "Solicitud aprobada; el acceso ya está habilitado." : "Solicitud rechazada.");
     await loadAccessRequests();
   } catch (error) {
@@ -478,6 +480,7 @@ async function handleAuthenticatedUser(user) {
   try {
     let access = await managementRequest("accessStatus");
     if (!currentUser || currentUser.uid !== user.uid) return;
+    if (access.role) currentRole = access.role;
     if (access.status === "notRequested") {
       access = await managementRequest("requestAccess");
     }
@@ -495,7 +498,11 @@ async function handleAuthenticatedUser(user) {
 
     const result = await managementRequest("bootstrap");
     if (!currentUser || currentUser.uid !== user.uid) return;
+    currentRole = result.role || currentRole;
     data = normalizeRemoteData(result.records);
+    applyRoleNavigation();
+    if (currentRole === "usuario") activeView = "quotes";
+    if (currentRole === "tecnico" && !["dashboard", "calendar", "projects", "tasks", "equipment"].includes(activeView)) activeView = "dashboard";
     try {
       await offerLegacyBrowserMigration();
     } catch (error) {
@@ -506,7 +513,7 @@ async function handleAuthenticatedUser(user) {
     document.querySelector("#app-shell").hidden = false;
     document.querySelector("#auth-gate").hidden = true;
     render();
-    void loadAccessRequests();
+    if (["superadmin", "admin"].includes(currentRole)) void loadAccessRequests();
     void loadLocalProductCatalog();
     await loadCompanyCatalog();
   } catch (error) {
@@ -621,6 +628,11 @@ function renderAccessRequestsPanel() {
             <article class="access-request-row">
               <span class="access-request-copy"><strong>${escapeHtml(request.name || "Sin nombre")}</strong><small>${escapeHtml(request.email)} · ${escapeHtml(dateLabel(String(request.requestedAt || "").slice(0, 10)))}</small></span>
               <span class="access-request-actions">
+                <select class="access-request-role" aria-label="Rol para ${escapeHtml(request.email)}">
+                  <option value="usuario">Usuario cliente</option>
+                  <option value="tecnico">Técnico</option>
+                  ${["superadmin"].includes(currentRole) ? '<option value="admin">Administrador</option><option value="superadmin">Superadministrador</option>' : ""}
+                </select>
                 <button class="button button-primary access-request-approve" data-action="resolve-access-request" data-decision="approve" data-email="${escapeHtml(request.email)}" type="button">Aprobar</button>
                 <button class="text-button danger" data-action="resolve-access-request" data-decision="reject" data-email="${escapeHtml(request.email)}" type="button">Rechazar</button>
               </span>
@@ -741,7 +753,7 @@ function renderDashboard() {
         </div>
       </section>
     </div>
-    ${renderAccessRequestsPanel()}`;
+    ${["superadmin", "admin"].includes(currentRole) ? renderAccessRequestsPanel() : ""}`;
 }
 
 function renderCell(record, column) {
@@ -1611,6 +1623,21 @@ async function loadCompanyCatalog() {
     companyCatalogError = error.message || "No fue posible conectarse con la carpeta local.";
     if (activeView === "documents") render();
   }
+}
+
+function applyRoleNavigation() {
+  const allowedByRole = {
+    superadmin: ["dashboard", "calendar", "documents", "clients", "quotes", "projects", "tasks", "expenses", "equipment", "products"],
+    admin: ["dashboard", "calendar", "documents", "clients", "quotes", "projects", "tasks", "expenses", "equipment", "products"],
+    tecnico: ["dashboard", "calendar", "projects", "tasks", "equipment"],
+    usuario: ["quotes"],
+  };
+  const allowed = allowedByRole[currentRole] || [];
+  document.querySelectorAll(".nav-item").forEach((item) => {
+    item.hidden = !allowed.includes(item.dataset.view);
+  });
+  document.querySelector("#profile-email").textContent =
+    `${currentRole ? ({ superadmin: "Superadministrador", admin: "Administrador", tecnico: "Técnico", usuario: "Usuario cliente" })[currentRole] : ""} · ${currentUser?.email || ""}`;
 }
 
 function render(query = "") {

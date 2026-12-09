@@ -17,6 +17,8 @@ El backend usa el correo verificado de Firebase y una lista de administradores c
    - `FIREBASE_WEB_API_KEY`: la clave web del proyecto Firebase, necesaria para verificar el token.
    - `ALMA_ADMIN_EMAILS`: correos autorizados separados por comas. Si no está definida, el backend usa `REWARD_ADMIN_EMAILS`.
    - `ALMA_APPROVED_EMAILS`: se administra automáticamente al aprobar solicitudes. Contiene usuarios con acceso a ALMA, pero sin privilegios administrativos.
+      - `ALMA_SUPERADMIN_EMAILS`: usuarios con acceso total y capacidad exclusiva para asignar perfiles administrativos.
+      - `ALMA_TECHNICIAN_EMAILS`: técnicos autorizados para proyectos, actividades y equipos.
    - `ALMA_GOOGLE_CALENDAR_ID`: ID del calendario compartido de IPE3. Comparte ese calendario con la cuenta propietaria de Apps Script con permiso para editar eventos.
    - `ALMA_CALENDAR_TIME_ZONE`: opcional; usa `America/Guayaquil` si no se define.
    - `SPREADSHEET_ID`: conserva el valor existente si ya está configurado. Si falta, el código existente del cotizador puede crear y registrar la hoja.
