@@ -1,0 +1,425 @@
+const ALMA_MANAGEMENT_SHEETS = {
+  clients: "ALMA_Clientes",
+  projects: "ALMA_Proyectos",
+  tasks: "ALMA_Actividades",
+  expenses: "ALMA_Gastos",
+  equipment: "ALMA_Equipos",
+};
+
+const ALMA_MANAGEMENT_FIELDS = {
+  clients: {
+    text: { name: 180, registrationDate: 10, organization: 180, businessType: 100, phone: 60, email: 254, status: 40, notes: 4000, sourcePath: 400 },
+    required: ["name", "status"],
+    enums: { status: ["Por revisar", "Activo", "Prospecto", "Inactivo"] },
+  },
+  quotes: {
+    text: { code: 100, client: 180, service: 120, date: 10, status: 40, notes: 4000 },
+    required: ["code", "client", "service", "date", "status"],
+    enums: { status: ["Nueva", "Contactada", "Enviada", "Aceptada", "Rechazada", "Completada"] },
+    numbers: { amount: { min: 0, optional: true } },
+  },
+  projects: {
+    text: { name: 240, client: 180, manager: 180, startDate: 10, dueDate: 10, status: 40, notes: 4000, sourcePath: 400 },
+    required: ["name", "status"],
+    enums: { status: ["Por revisar", "Planificado", "En curso", "En revisión", "Completado", "Pausado"] },
+  },
+  tasks: {
+    text: { title: 240, project: 240, assignee: 180, dueDate: 10, priority: 20, status: 40, notes: 4000 },
+    required: ["title", "priority", "status"],
+    enums: { priority: ["Baja", "Media", "Alta"], status: ["Pendiente", "En curso", "Completado"] },
+  },
+  expenses: {
+    text: { description: 240, category: 60, date: 10, project: 240, status: 40, notes: 4000 },
+    required: ["description", "category", "amount", "date", "status"],
+    enums: { category: ["Materiales", "Transporte", "Herramientas", "Servicios", "Otro"], status: ["Pendiente", "Pagado"] },
+    numbers: { amount: { min: 0.01, optional: false } },
+  },
+  equipment: {
+    text: { name: 240, serial: 120, location: 180, assignedTo: 180, lastMaintenance: 10, status: 40, notes: 4000 },
+    required: ["name", "status"],
+    enums: { status: ["Disponible", "En uso", "En mantenimiento", "Fuera de servicio"] },
+  },
+};
+
+function handleAlmaManagementRequest_(data) {
+  const identity = verifyRewardsIdentity_(data.idToken);
+  requireAlmaManagementAdmin_(identity);
+  const action = String(data.action || "");
+
+  if (action === "bootstrap") {
+    return { success: true, records: getAlmaManagementRecords_() };
+  }
+  if (["calendarList", "calendarUpsert", "calendarDelete"].indexOf(action) >= 0) {
+    return handleAlmaCalendarRequest_(action, data, identity);
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    if (action === "upsert") {
+      const record = normalizeAlmaManagementRecord_(data.module, data.record);
+      upsertAlmaManagementRecord_(data.module, record);
+      logAlmaManagementAction_(identity, action, data.module, record.id);
+      return { success: true };
+    }
+    if (action === "delete") {
+      deleteAlmaManagementRecord_(data.module, data.id);
+      logAlmaManagementAction_(identity, action, data.module, data.id);
+      return { success: true };
+    }
+    if (action === "importDirectories") {
+      const imported = importAlmaDirectories_(data);
+      logAlmaManagementAction_(identity, action, "clients,projects", "");
+      return {
+        success: true,
+        imported: imported,
+        records: getAlmaManagementRecords_(),
+      };
+    }
+    if (action === "restore") {
+      restoreAlmaManagementRecords_(data.records);
+      logAlmaManagementAction_(identity, action, "all", "");
+      return { success: true, records: getAlmaManagementRecords_() };
+    }
+    throw new Error("Acción de gestión no válida.");
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function requireAlmaManagementAdmin_(identity) {
+  const properties = PropertiesService.getScriptProperties();
+  const configured = properties.getProperty("ALMA_ADMIN_EMAILS") ||
+    properties.getProperty("REWARD_ADMIN_EMAILS");
+  if (!configured) {
+    throw new Error("Configura ALMA_ADMIN_EMAILS en Apps Script para autorizar administradores.");
+  }
+  const allowed = configured.split(",")
+    .map(function (email) { return email.trim().toLowerCase(); })
+    .filter(Boolean);
+  if (allowed.indexOf(identity.email) < 0) {
+    throw new Error("Esta cuenta no está autorizada para administrar ALMA AI.");
+  }
+}
+
+function getAlmaManagementRecords_() {
+  const spreadsheet = getAlmaManagementSpreadsheet_();
+  const records = {};
+  Object.keys(ALMA_MANAGEMENT_SHEETS).forEach(function (module) {
+    records[module] = readAlmaModuleSheet_(spreadsheet, module);
+  });
+  records.quotes = readAlmaQuotes_(spreadsheet);
+  return records;
+}
+
+function getAlmaManagementSpreadsheet_() {
+  const properties = PropertiesService.getScriptProperties();
+  let spreadsheetId = properties.getProperty("SPREADSHEET_ID");
+  if (!spreadsheetId) {
+    getQuoteSheet_();
+    spreadsheetId = properties.getProperty("SPREADSHEET_ID");
+  }
+  if (!spreadsheetId) throw new Error("No se pudo abrir la hoja compartida de IPE3.");
+  return SpreadsheetApp.openById(spreadsheetId);
+}
+
+function getAlmaModuleSheet_(spreadsheet, module) {
+  const sheetName = ALMA_MANAGEMENT_SHEETS[module];
+  if (!sheetName) throw new Error("Módulo de gestión no válido.");
+  let sheet = spreadsheet.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet(sheetName);
+    sheet.appendRow(["id", "record_json", "created_at", "updated_at"]);
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function readAlmaModuleSheet_(spreadsheet, module) {
+  const sheet = getAlmaModuleSheet_(spreadsheet, module);
+  if (sheet.getLastRow() < 2) return [];
+  return sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getValues().map(function (row, index) {
+    try {
+      const record = JSON.parse(String(row[1] || ""));
+      if (!record || record.id !== String(row[0])) throw new Error("El ID no coincide con la fila.");
+      return record;
+    } catch (error) {
+      throw new Error("Registro inválido en " + sheet.getName() + ", fila " + (index + 2) + ".");
+    }
+  });
+}
+
+function getAlmaQuoteAmountColumn_(sheet) {
+  const width = Math.max(sheet.getLastColumn(), 1);
+  const headers = sheet.getRange(1, 1, 1, width).getDisplayValues()[0];
+  const existing = headers.indexOf("Valor estimado (USD)");
+  if (existing >= 0) return existing + 1;
+  const column = Math.max(width + 1, 17);
+  if (column > sheet.getMaxColumns()) sheet.insertColumnsAfter(sheet.getMaxColumns(), column - sheet.getMaxColumns());
+  sheet.getRange(1, column).setValue("Valor estimado (USD)");
+  return column;
+}
+
+function readAlmaQuotes_(spreadsheet) {
+  const sheet = getQuoteSheet_();
+  const amountColumn = getAlmaQuoteAmountColumn_(sheet);
+  if (sheet.getLastRow() < 2) return [];
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, Math.max(sheet.getLastColumn(), amountColumn)).getValues();
+  return rows.filter(function (row) { return String(row[0] || "").trim(); }).map(function (row) {
+    const rawDate = row[1];
+    const date = rawDate instanceof Date && !isNaN(rawDate.getTime())
+      ? Utilities.formatDate(rawDate, Session.getScriptTimeZone(), "yyyy-MM-dd")
+      : String(rawDate || "").slice(0, 10);
+    return {
+      id: String(row[0]),
+      code: String(row[0]),
+      client: String(row[2] || ""),
+      service: String(row[6] || ""),
+      amount: row[amountColumn - 1] === "" ? "" : Number(row[amountColumn - 1]),
+      date: date,
+      status: String(row[13] || "Nueva"),
+      notes: String(row[12] || ""),
+      createdAt: rawDate instanceof Date ? rawDate.toISOString() : "",
+      updatedAt: rawDate instanceof Date ? rawDate.toISOString() : "",
+    };
+  });
+}
+
+function normalizeAlmaManagementRecord_(module, input) {
+  const schema = ALMA_MANAGEMENT_FIELDS[module];
+  if (!schema || !input || typeof input !== "object" || Array.isArray(input)) {
+    throw new Error("Módulo o registro inválido.");
+  }
+  if (JSON.stringify(input).length > 12000) throw new Error("El registro excede el tamaño permitido.");
+
+  const allowed = Object.assign({ id: 100, createdAt: 40, updatedAt: 40 }, schema.text);
+  if (schema.numbers) Object.keys(schema.numbers).forEach(function (key) { allowed[key] = 32; });
+  const unknown = Object.keys(input).filter(function (key) {
+    return !Object.prototype.hasOwnProperty.call(allowed, key);
+  });
+  if (unknown.length) throw new Error("El registro contiene campos no permitidos.");
+
+  const record = {};
+  Object.keys(allowed).forEach(function (key) {
+    if (input[key] == null || input[key] === "") {
+      record[key] = "";
+      return;
+    }
+    if (schema.numbers && schema.numbers[key]) {
+      const number = Number(input[key]);
+      if (!Number.isFinite(number) || number < schema.numbers[key].min) {
+        if (schema.numbers[key].optional && input[key] === "") {
+          record[key] = "";
+          return;
+        }
+        throw new Error("El campo numérico " + key + " no es válido.");
+      }
+      record[key] = number;
+      return;
+    }
+    const value = String(input[key]).trim();
+    if (value.length > allowed[key]) throw new Error("El campo " + key + " excede el largo permitido.");
+    if (["startDate", "dueDate", "date", "lastMaintenance", "registrationDate"].indexOf(key) >= 0 && value &&
+        !isValidAlmaManagementDate_(value)) {
+      throw new Error("La fecha " + key + " no es válida.");
+    }
+    record[key] = value;
+  });
+
+  record.id = record.id || Utilities.getUuid();
+  if (!/^[A-Za-z0-9._-]{1,100}$/.test(record.id)) throw new Error("El ID del registro no es válido.");
+  schema.required.forEach(function (key) {
+    if (!record[key]) throw new Error("Completa el campo obligatorio " + key + ".");
+  });
+  if (module === "quotes" && !/^[A-Za-z0-9._-]{1,100}$/.test(record.code)) {
+    throw new Error("El código de cotización solo puede incluir letras, números, punto, guion y guion bajo.");
+  }
+  Object.keys(schema.enums || {}).forEach(function (key) {
+    if (record[key] && schema.enums[key].indexOf(record[key]) < 0) {
+      throw new Error("El valor de " + key + " no está permitido.");
+    }
+  });
+  if (module === "quotes") record.code = record.code || record.id;
+  record.createdAt = record.createdAt || new Date().toISOString();
+  record.updatedAt = new Date().toISOString();
+  return record;
+}
+
+function upsertAlmaManagementRecord_(module, record) {
+  batchUpsertAlmaManagementRecords_(module, [record]);
+}
+
+function batchUpsertAlmaManagementRecords_(module, records) {
+  if (module === "quotes") {
+    batchUpsertAlmaQuotes_(records);
+    return;
+  }
+  const spreadsheet = getAlmaManagementSpreadsheet_();
+  const sheet = getAlmaModuleSheet_(spreadsheet, module);
+  const lastRow = sheet.getLastRow();
+  const rows = lastRow < 2 ? [] : sheet.getRange(2, 1, lastRow - 1, 4).getValues();
+  const rowById = new Map(rows.map(function (row, index) { return [String(row[0]), index]; }));
+  records.forEach(function (record) {
+    const found = rowById.get(record.id);
+    if (found !== undefined) {
+      const existing = JSON.parse(String(rows[found][1] || "{}"));
+      record.createdAt = existing.createdAt || record.createdAt;
+      rows[found] = almaManagementRow_(record);
+    } else {
+      rowById.set(record.id, rows.length);
+      rows.push(almaManagementRow_(record));
+    }
+  });
+  if (rows.length) {
+    sheet.getRange(2, 1, rows.length, 4).setValues(rows);
+  }
+}
+
+function almaManagementRow_(record) {
+  return [
+    safeSheetText_(record.id, 100),
+    safeSheetText_(JSON.stringify(record), 20000),
+    record.createdAt,
+    record.updatedAt,
+  ];
+}
+
+function batchUpsertAlmaQuotes_(records) {
+  const sheet = getQuoteSheet_();
+  const amountColumn = getAlmaQuoteAmountColumn_(sheet);
+  const lastRow = sheet.getLastRow();
+  const width = Math.max(sheet.getLastColumn(), amountColumn);
+  const rows = lastRow < 2 ? [] : sheet.getRange(2, 1, lastRow - 1, width).getValues();
+  const rowById = new Map(rows.map(function (row, index) { return [String(row[0]), index]; }));
+  records.forEach(function (record) {
+    const found = rowById.get(record.id);
+    const duplicateCode = rowById.get(record.code || record.id);
+    if (duplicateCode !== undefined && duplicateCode !== found) {
+      throw new Error("Ya existe una cotización con ese código.");
+    }
+    const row = found === undefined ? Array(width).fill("") : rows[found];
+    const date = record.date ? new Date(record.date + "T12:00:00") : new Date();
+    if (isNaN(date.getTime())) throw new Error("La fecha de la cotización no es válida.");
+    if (found !== undefined && String(row[0]) !== String(record.code || record.id)) {
+      rowById.delete(String(row[0]));
+    }
+    row[0] = safeSheetText_(record.code || record.id, 100);
+    row[1] = date;
+    row[2] = safeSheetText_(record.client, 180);
+    row[6] = safeSheetText_(record.service, 120);
+    row[12] = safeSheetText_(record.notes, 4000);
+    row[13] = safeSheetText_(record.status, 40);
+    row[amountColumn - 1] = record.amount === "" ? "" : record.amount;
+    if (found === undefined) {
+      rowById.set(String(record.code || record.id), rows.length);
+      rows.push(row);
+    } else {
+      rows[found] = row;
+      rowById.set(String(record.code || record.id), found);
+    }
+  });
+  if (rows.length) sheet.getRange(2, 1, rows.length, width).setValues(rows);
+}
+
+function deleteAlmaManagementRecord_(module, id) {
+  if (module === "quotes") throw new Error("Las cotizaciones recibidas deben conservarse como historial; cambia su estado en lugar de eliminarlas.");
+  const sheet = getAlmaModuleSheet_(getAlmaManagementSpreadsheet_(), module);
+  const safeId = String(id || "");
+  if (!/^[A-Za-z0-9._-]{1,100}$/.test(safeId)) throw new Error("El ID del registro no es válido.");
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) throw new Error("No se encontró el registro.");
+  const ids = sheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues().flat();
+  const found = ids.indexOf(safeId);
+  if (found < 0) throw new Error("No se encontró el registro.");
+  sheet.deleteRow(found + 2);
+}
+
+function importAlmaDirectories_(data) {
+  const lists = {
+    clients: Array.isArray(data.clients) ? data.clients : [],
+    projects: Array.isArray(data.projects) ? data.projects : [],
+  };
+  if (lists.clients.length > 2000 || lists.projects.length > 2000) {
+    throw new Error("El catálogo contiene demasiadas carpetas para importar.");
+  }
+  const counts = { clients: 0, projects: 0 };
+  Object.keys(lists).forEach(function (module) {
+    const existing = readAlmaModuleSheet_(getAlmaManagementSpreadsheet_(), module);
+    const names = new Set(existing.map(function (record) {
+      return normalizeAlmaDirectoryName_(record.name || record.organization);
+    }));
+    const sourcePaths = new Set(existing.map(function (record) {
+      return normalizeAlmaDirectoryName_(record.sourcePath);
+    }).filter(Boolean));
+    const newRecords = [];
+    lists[module].forEach(function (rawName) {
+      if (typeof rawName !== "string") throw new Error("El catálogo contiene un nombre de carpeta no válido.");
+      const name = rawName.trim();
+      if (!name || name.length > 180 || /[\\/\u0000-\u001f]/.test(name)) {
+        throw new Error("El catálogo contiene un nombre de carpeta no válido.");
+      }
+      const normalized = normalizeAlmaDirectoryName_(name);
+      const sourcePath = (module === "clients" ? "ADMINISTRATIVO/CLIENTES/" : "PROYECTOS/") + name;
+      if (names.has(normalized) || sourcePaths.has(normalizeAlmaDirectoryName_(sourcePath))) return;
+      const record = normalizeAlmaManagementRecord_(module, {
+        id: "folder-" + Utilities.getUuid(),
+        name: name,
+        status: "Por revisar",
+        notes: "Nombre importado de la carpeta local. Completar y verificar los datos.",
+        sourcePath: sourcePath,
+      });
+      newRecords.push(record);
+      names.add(normalized);
+      sourcePaths.add(normalizeAlmaDirectoryName_(sourcePath));
+      counts[module] += 1;
+    });
+    if (newRecords.length) batchUpsertAlmaManagementRecords_(module, newRecords);
+  });
+  return counts;
+}
+
+function normalizeAlmaDirectoryName_(value) {
+  return String(value || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+function isValidAlmaManagementDate_(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value + "T00:00:00Z");
+  return !isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function restoreAlmaManagementRecords_(records) {
+  if (!records || typeof records !== "object" || Array.isArray(records)) {
+    throw new Error("El archivo de respaldo no contiene registros válidos.");
+  }
+  const modules = Object.keys(ALMA_MANAGEMENT_FIELDS);
+  if (modules.some(function (module) { return !Array.isArray(records[module]); })) {
+    throw new Error("El respaldo no contiene todos los módulos de ALMA.");
+  }
+  const total = modules.reduce(function (sum, module) { return sum + records[module].length; }, 0);
+  if (total > 1000) throw new Error("El respaldo supera el límite de 1.000 registros.");
+  modules.forEach(function (module) {
+    const normalized = records[module].map(function (input) {
+      return normalizeAlmaManagementRecord_(module, input);
+    });
+    if (normalized.length) batchUpsertAlmaManagementRecords_(module, normalized);
+  });
+}
+
+function logAlmaManagementAction_(identity, action, module, recordId) {
+  const spreadsheet = getAlmaManagementSpreadsheet_();
+  let sheet = spreadsheet.getSheetByName("ALMA_Auditoria");
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet("ALMA_Auditoria");
+    sheet.appendRow(["timestamp", "uid", "email", "action", "module", "record_id"]);
+    sheet.setFrozenRows(1);
+  }
+  sheet.appendRow([
+    new Date(),
+    safeSheetText_(identity.uid, 128),
+    safeSheetText_(identity.email, 254),
+    safeSheetText_(action, 40),
+    safeSheetText_(module, 80),
+    safeSheetText_(recordId, 100),
+  ]);
+}
