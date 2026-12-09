@@ -1329,8 +1329,8 @@ function removeAlmaManagementApprovedEmail_(email) {
 }
 
 function handleAlmaAccessRequest_(identity, action) {
-  if (!getAlmaManagementAdminEmails_().length) {
-    throw new Error("Configura ALMA_ADMIN_EMAILS en Apps Script para habilitar las solicitudes de acceso.");
+  if (!getAlmaManagementAdminEmails_().length && !getAlmaManagementSuperadmins_().length) {
+    throw new Error("Configura ALMA_SUPERADMIN_EMAILS o ALMA_ADMIN_EMAILS en Apps Script para habilitar el acceso.");
   }
   const existingRole = getAlmaManagementRole_(identity);
   if (existingRole) return { success: true, status: "approved", role: existingRole };

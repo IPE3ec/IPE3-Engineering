@@ -37,6 +37,13 @@ class SecurityCorrectionsTests(unittest.TestCase):
         self.assertIn("applyRoleNavigation", app)
         self.assertIn("Usuario cliente", app)
 
+    def test_superadmin_can_log_in_without_a_separate_admin_list(self):
+        code = (ROOT / "google-apps-script" / "Code.gs").read_text(encoding="utf-8")
+        self.assertIn(
+            "!getAlmaManagementAdminEmails_().length && !getAlmaManagementSuperadmins_().length",
+            code,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
