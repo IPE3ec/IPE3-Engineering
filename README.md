@@ -1,12 +1,12 @@
 # ALMA AI · IPE3 Engineering
 
-Panel operativo progresivo (PWA) para Windows y Android. Incluye resumen, clientes, cotizaciones, proyectos, actividades, gastos, equipos, productos, respaldos JSON y un catálogo local de documentos.
+Portal progresivo (PWA) de IPE3 Engineering para Windows y Android, con paneles separados para administración, clientes y técnicos. Incluye seguimiento de cotizaciones, operaciones de campo y gestión interna según el perfil autorizado.
 
 ## Estado de la conexión
 
 La interfaz ya está preparada para iniciar sesión con Firebase y leer/escribir datos compartidos en Google Sheets mediante el Google Apps Script existente. **La conexión aún requiere configuración y publicación manual**: no se inventan credenciales ni se afirma que el backend esté desplegado. Hasta completar esos pasos, el acceso queda bloqueado.
 
-El backend usa el correo verificado de Firebase y una lista de administradores configurada en Apps Script. Las solicitudes pendientes guardan en `ALMA_Solicitudes` el correo verificado, nombre, fechas y decisión; nunca se guardan contraseñas. Aprobar desde el panel de ALMA concede acceso completo y añade ese correo a `ALMA_APPROVED_EMAILS`, sin convertirlo automáticamente en administrador. Clientes, proyectos, actividades, gastos y equipos se guardan en hojas `ALMA_*`; las cotizaciones leen y actualizan la hoja existente `Cotizaciones`. El campo de valor estimado se agrega al final de esa hoja, sin mover sus columnas actuales. Las acciones de gestión se registran en `ALMA_Auditoria`.
+El backend usa el correo verificado de Firebase y roles configurados en Apps Script. Las solicitudes pendientes guardan en `ALMA_Solicitudes` el correo verificado, nombre, fechas y decisión; nunca se guardan contraseñas. Al aprobar, el administrador asigna un perfil: administración gestiona todos los módulos, el perfil técnico accede a proyectos, actividades y equipos, y el cliente consulta únicamente cotizaciones vinculadas a su correo y puede enviar nuevas solicitudes. Las cotizaciones se vinculan usando la columna de correo que ya existe en `Cotizaciones`; no se mueven columnas. Clientes, proyectos, actividades, gastos y equipos se guardan en hojas `ALMA_*`. El campo de valor estimado se agrega al final de `Cotizaciones`, sin mover sus columnas actuales. Las acciones de gestión se registran en `ALMA_Auditoria`.
 
 ## Configurar Firebase y Apps Script
 
@@ -16,15 +16,17 @@ El backend usa el correo verificado de Firebase y una lista de administradores c
 4. En **Configuración del proyecto → Propiedades del script**, define:
    - `FIREBASE_WEB_API_KEY`: la clave web del proyecto Firebase, necesaria para verificar el token.
    - `ALMA_ADMIN_EMAILS`: correos autorizados separados por comas. Si no está definida, el backend usa `REWARD_ADMIN_EMAILS`.
-   - `ALMA_APPROVED_EMAILS`: se administra automáticamente al aprobar solicitudes. Contiene usuarios con acceso a ALMA, pero sin privilegios administrativos.
-      - `ALMA_SUPERADMIN_EMAILS`: usuarios con acceso total y capacidad exclusiva para asignar perfiles administrativos.
-      - `ALMA_TECHNICIAN_EMAILS`: técnicos autorizados para proyectos, actividades y equipos.
+   - `ALMA_APPROVED_EMAILS`: se administra automáticamente al aprobar solicitudes y contiene correos autorizados como clientes, sin privilegios administrativos.
+   - `ALMA_SUPERADMIN_EMAILS`: usuarios con acceso total y capacidad exclusiva para asignar perfiles administrativos.
+   - `ALMA_TECHNICIAN_EMAILS`: técnicos autorizados para proyectos, actividades y equipos.
    - `ALMA_GOOGLE_CALENDAR_ID`: ID del calendario compartido de IPE3. Comparte ese calendario con la cuenta propietaria de Apps Script con permiso para editar eventos.
    - `ALMA_CALENDAR_TIME_ZONE`: opcional; usa `America/Guayaquil` si no se define.
    - `SPREADSHEET_ID`: conserva el valor existente si ya está configurado. Si falta, el código existente del cotizador puede crear y registrar la hoja.
 5. En Apps Script, ejecuta `authorizeAlmaCalendarAccess` una vez desde el editor y acepta el permiso de Google Calendar. Luego guarda y vuelve a implementar la aplicación web como una versión nueva, ejecutándola con la cuenta de IPE3 y conservando la URL `/exec` configurada en `config.js`. Publicar GitHub Pages no actualiza Apps Script: las solicitudes de acceso solo funcionarán después de guardar y desplegar esta versión del backend. La ruta `management` verifica el token y el correo verificado de Firebase; `bootstrap`, la lista de solicitudes y las decisiones requieren además un administrador autorizado. Solo `accessStatus` y `requestAccess` están disponibles para cuentas autenticadas verificadas que aún no son administradoras. La ruta pública existente de cotizaciones sigue teniendo su comportamiento actual; no compartas la URL como si fuera una contraseña.
 
-6. Para registrarse con correo, escribe el correo y una contraseña, usa **Crear cuenta** y confirma el correo desde el mensaje que recibas. Para entrar con Google por primera vez, usa **Continuar con Google**. Tras verificar la identidad, ALMA guarda la solicitud automáticamente; una persona administradora puede aprobarla o rechazarla desde **Resumen → Solicitudes de acceso**. La aprobación habilita acceso completo a ALMA; la persona solicitante puede tocar **Revisar mi solicitud** para entrar cuando se apruebe.
+6. Para registrarse con correo, escribe el correo y una contraseña, usa **Crear cuenta** y confirma el correo desde el mensaje que recibas. Para entrar con Google por primera vez, usa **Continuar con Google**. Tras verificar la identidad, ALMA guarda la solicitud automáticamente; una persona administradora puede asignarle un perfil desde **Panel de administrador → Solicitudes de acceso**. La persona solicitante puede tocar **Revisar mi solicitud** cuando se apruebe.
+
+El **panel de administrador** ofrece la gestión completa y la asignación de perfiles. El **panel técnico** concentra proyectos, actividades y equipos, sin acceso a cotizaciones, clientes ni datos financieros. El **panel del cliente** muestra únicamente solicitudes cuyo correo coincida con el correo verificado de Firebase y permite enviar cotizaciones nuevas; no permite cambiar el estado ni el valor estimado. Las cotizaciones registradas en el sistema aparecerán al cliente solo si incluyen ese mismo correo. La pantalla de acceso y los paneles enlazan de vuelta al [sitio público de IPE3 Engineering](https://ipe3ec.github.io/engineering/).
 
 No compartas contraseñas de Firebase, credenciales de Google ni archivos de servicio. Si cambian las propiedades del script, revisa la implementación activa y publica una versión nueva cuando corresponda.
 

@@ -163,6 +163,18 @@ const NAV_LABELS = {
   documents: "Documentos",
   ...Object.fromEntries(Object.entries(MODULES).map(([key, value]) => [key, value.label]))
 };
+const ROLE_VIEWS = {
+  superadmin: ["dashboard", "calendar", "documents", "clients", "quotes", "projects", "tasks", "expenses", "equipment", "products"],
+  admin: ["dashboard", "calendar", "documents", "clients", "quotes", "projects", "tasks", "expenses", "equipment", "products"],
+  tecnico: ["dashboard", "calendar", "projects", "tasks", "equipment"],
+  usuario: ["dashboard", "quotes"],
+};
+const ROLE_LABELS = {
+  superadmin: "Superadministrador",
+  admin: "Administrador",
+  tecnico: "Técnico",
+  usuario: "Cliente",
+};
 const content = document.querySelector("#content");
 const modalOverlay = document.querySelector("#modal-overlay");
 const recordForm = document.querySelector("#record-form");
@@ -462,13 +474,18 @@ async function saveProfile(event) {
 }
 
 async function handleAuthenticatedUser(user) {
+  if (currentUser?.uid !== user?.uid) {
+    currentRole = "";
+    activeView = "dashboard";
+  }
   currentUser = user;
   if (!user) {
     data = EMPTY_DATA();
     accessRequests = [];
     accessRequestsError = "";
+    applyRoleNavigation();
     renderProfileHeader(null);
-    showAuthGate("Ingresa con la cuenta administrativa autorizada por IPE3.");
+    showAuthGate("Ingresa con una cuenta autorizada por IPE3.");
     return;
   }
   if (!user.emailVerified) {
@@ -501,12 +518,13 @@ async function handleAuthenticatedUser(user) {
     currentRole = result.role || currentRole;
     data = normalizeRemoteData(result.records);
     applyRoleNavigation();
-    if (currentRole === "usuario") activeView = "quotes";
-    if (currentRole === "tecnico" && !["dashboard", "calendar", "projects", "tasks", "equipment"].includes(activeView)) activeView = "dashboard";
-    try {
-      await offerLegacyBrowserMigration();
-    } catch (error) {
-      notify(`No se migraron los datos locales anteriores: ${error.message}`, true);
+    activeView = "dashboard";
+    if (["superadmin", "admin"].includes(currentRole)) {
+      try {
+        await offerLegacyBrowserMigration();
+      } catch (error) {
+        notify(`No se migraron los datos locales anteriores: ${error.message}`, true);
+      }
     }
     if (!currentUser || currentUser.uid !== user.uid) return;
     renderProfileHeader(user);
@@ -514,8 +532,10 @@ async function handleAuthenticatedUser(user) {
     document.querySelector("#auth-gate").hidden = true;
     render();
     if (["superadmin", "admin"].includes(currentRole)) void loadAccessRequests();
-    void loadLocalProductCatalog();
-    await loadCompanyCatalog();
+    if (["superadmin", "admin"].includes(currentRole)) {
+      void loadLocalProductCatalog();
+      await loadCompanyCatalog();
+    }
   } catch (error) {
     showAuthGate(error.message || "No se pudo conectar con Apps Script.", true, true);
   }
@@ -641,7 +661,7 @@ function renderAccessRequestsPanel() {
   return `
     <section class="panel access-requests-panel">
       <div class="panel-heading">
-        <div><h2>Solicitudes de acceso</h2><p>Al aprobar, se habilita el acceso completo a ALMA AI.</p></div>
+        <div><h2>Solicitudes de acceso</h2><p>Asigna a cada persona el perfil de cliente, técnico o administrador que corresponda.</p></div>
         <button class="text-button" data-action="refresh-access-requests" type="button">Actualizar</button>
       </div>
       <div class="access-request-body">${body}</div>
@@ -649,6 +669,9 @@ function renderAccessRequestsPanel() {
 }
 
 function renderDashboard() {
+  if (currentRole === "usuario") return renderClientDashboard();
+  if (currentRole === "tecnico") return renderTechnicianDashboard();
+
   const today = ecuadorToday();
   const nextWeek = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10);
   const month = today.slice(0, 7);
@@ -685,7 +708,7 @@ function renderDashboard() {
 
   return `
     <div class="page-heading">
-      <div><p class="eyebrow">PANEL DE CONTROL</p><h1>Resumen operativo</h1><p>Indicadores de cotizaciones, proyectos, actividades, gastos e inventario.</p></div>
+      <div><p class="eyebrow">PANEL DE ADMINISTRADOR</p><h1>Resumen operativo</h1><p>Indicadores de cotizaciones, proyectos, actividades, gastos e inventario.</p></div>
       <button class="button button-primary" data-action="new" type="button"><span aria-hidden="true">+</span> Crear registro</button>
     </div>
     <section class="stats-grid dashboard-kpis" aria-label="Indicadores generales">
@@ -756,6 +779,61 @@ function renderDashboard() {
     ${["superadmin", "admin"].includes(currentRole) ? renderAccessRequestsPanel() : ""}`;
 }
 
+function renderClientDashboard() {
+  const quotes = data.quotes;
+  const pendingQuotes = quotes.filter((quote) => ["Nueva", "Contactada", "Enviada"].includes(quote.status));
+  const completedQuotes = quotes.filter((quote) => ["Aceptada", "Completada"].includes(quote.status));
+  const recentQuotes = [...quotes].sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))).slice(0, 5);
+  return `
+    <div class="page-heading">
+      <div><p class="eyebrow">PORTAL DEL CLIENTE</p><h1>Hola${currentUser?.displayName ? `, ${escapeHtml(currentUser.displayName.split(" ")[0])}` : ""}</h1><p>Consulta el seguimiento de tus solicitudes y envía una nueva cotización a IPE3 Engineering.</p></div>
+      <button class="button button-primary" data-view="quotes" type="button">Solicitar cotización</button>
+    </div>
+    <section class="stats-grid dashboard-kpis client-dashboard-kpis" aria-label="Resumen de mis solicitudes">
+      <article class="stat-card"><div class="stat-top"><span>Mis solicitudes</span><span class="stat-icon">▤</span></div><strong class="stat-value">${quotes.length}</strong><span class="stat-hint">asociadas a tu correo</span></article>
+      <article class="stat-card"><div class="stat-top"><span>En seguimiento</span><span class="stat-icon">◷</span></div><strong class="stat-value">${pendingQuotes.length}</strong><span class="stat-hint">recibidas o en revisión</span></article>
+      <article class="stat-card"><div class="stat-top"><span>Aceptadas / completadas</span><span class="stat-icon">✓</span></div><strong class="stat-value">${completedQuotes.length}</strong><span class="stat-hint">solicitudes atendidas</span></article>
+    </section>
+    <section class="panel client-portal-panel">
+      <div class="panel-heading"><div><h2>Mis cotizaciones</h2><p>El equipo de IPE3 actualizará aquí el estado de cada solicitud.</p></div><button class="text-button" data-view="quotes" type="button">Ver todas</button></div>
+      <div class="activity-list">
+        ${recentQuotes.length ? recentQuotes.map((quote) => `<div class="activity-row client-quote-row"><span class="activity-main"><strong>${escapeHtml(quote.service || "Solicitud de cotización")}</strong><small>${escapeHtml(quote.code || "Sin código")} · ${escapeHtml(quote.client || "Cliente")}</small></span><span class="activity-meta"><span class="status-badge" data-status="${escapeHtml(quote.status)}">${escapeHtml(quote.status || "Nueva")}</span><small>${escapeHtml(dateLabel(quote.date))}</small></span></div>`).join("") : '<div class="empty-state"><strong>Aún no tienes solicitudes</strong>Usa “Solicitar cotización” para comenzar. Tus solicitudes se vinculan al correo de esta cuenta.</div>'}
+      </div>
+      <p class="portal-contact-note">¿Necesitas ayuda? <a href="https://wa.me/593984016027" target="_blank" rel="noopener noreferrer">Contacta a IPE3 por WhatsApp</a> o visita <a href="https://ipe3ec.github.io/engineering/" target="_blank" rel="noopener noreferrer">nuestro sitio web</a>.</p>
+    </section>`;
+}
+
+function renderTechnicianDashboard() {
+  const today = ecuadorToday();
+  const openTasks = data.tasks.filter((task) => task.status !== "Completado");
+  const dueTasks = openTasks.filter((task) => task.dueDate && task.dueDate <= today);
+  const activeProjects = data.projects.filter((project) => !["Completado", "Pausado"].includes(project.status));
+  const maintenanceEquipment = data.equipment.filter((equipment) => equipment.status === "En mantenimiento");
+  const quickAccess = [
+    { key: "projects", icon: "▦", title: "Proyectos", detail: "Proyectos operativos", count: activeProjects.length },
+    { key: "tasks", icon: "✓", title: "Actividades", detail: "Pendientes y vencidas", count: openTasks.length },
+    { key: "equipment", icon: "⌘", title: "Equipos", detail: "Inventario operativo", count: data.equipment.length },
+  ];
+  return `
+    <div class="page-heading">
+      <div><p class="eyebrow">PANEL TÉCNICO</p><h1>Operaciones de campo</h1><p>Revisa proyectos, actividades pendientes y equipos del equipo técnico.</p></div>
+      <button class="button button-primary" data-view="tasks" type="button">Ver actividades</button>
+    </div>
+    <section class="stats-grid dashboard-kpis technician-dashboard-kpis" aria-label="Resumen técnico">
+      <article class="stat-card"><div class="stat-top"><span>Proyectos activos</span><span class="stat-icon">▦</span></div><strong class="stat-value">${activeProjects.length}</strong><span class="stat-hint">en curso o planificación</span></article>
+      <article class="stat-card"><div class="stat-top"><span>Actividades abiertas</span><span class="stat-icon">✓</span></div><strong class="stat-value">${openTasks.length}</strong><span class="stat-hint">${dueTasks.length} vencidas o para hoy</span></article>
+      <article class="stat-card"><div class="stat-top"><span>Equipos en mantenimiento</span><span class="stat-icon">⌘</span></div><strong class="stat-value">${maintenanceEquipment.length}</strong><span class="stat-hint">${data.equipment.length} equipos registrados</span></article>
+    </section>
+    <section class="quick-access" aria-labelledby="technician-access-title">
+      <div class="quick-access-heading"><div><p class="eyebrow">HERRAMIENTAS DE TRABAJO</p><h2 id="technician-access-title">Accesos rápidos</h2></div><p>Información operativa para el trabajo técnico.</p></div>
+      <div class="quick-nav-grid">${quickAccess.map((item) => `<button class="quick-nav-card" data-view="${item.key}" type="button"><span class="quick-nav-icon" aria-hidden="true">${item.icon}</span><span class="quick-nav-copy"><strong>${item.title}</strong><small>${item.detail}</small></span><span class="quick-nav-count">${item.count}</span></button>`).join("")}</div>
+    </section>
+    <section class="panel technician-task-panel">
+      <div class="panel-heading"><div><h2>Actividades prioritarias</h2><p>Vencidas o con fecha límite de hoy.</p></div><button class="text-button" data-view="tasks" type="button">Ver actividades</button></div>
+      <div class="activity-list">${dueTasks.length ? dueTasks.slice(0, 6).map((task) => `<div class="activity-row"><span class="activity-main"><strong>${escapeHtml(task.title || "Actividad")}</strong><small>${escapeHtml(task.project || "Sin proyecto")} · ${escapeHtml(task.priority || "Sin prioridad")}</small></span><span class="activity-meta">${escapeHtml(dateLabel(task.dueDate))}</span></div>`).join("") : '<div class="empty-state"><strong>Sin actividades urgentes</strong>Las actividades vencidas o para hoy aparecerán aquí.</div>'}</div>
+    </section>`;
+}
+
 function renderCell(record, column) {
   const value = record[column.key];
   if (column.key === "completedWorkCount") {
@@ -773,6 +851,7 @@ function renderCell(record, column) {
 
 function renderModule(key, query = "") {
   const module = MODULES[key];
+  if (!module) return "";
   const normalizedQuery = query.trim().toLocaleLowerCase("es");
   const searchedRecords = data[key].filter((record) => !normalizedQuery || Object.values(record).some((value) => String(value ?? "").toLocaleLowerCase("es").includes(normalizedQuery)));
   const records = key === "clients" ? searchedRecords.filter(matchesClientFilters) : searchedRecords;
@@ -786,10 +865,12 @@ function renderModule(key, query = "") {
   const recordCount = key === "products"
     ? `${records.length} en Sheets`
     : `${records.length} ${key === "clients" ? records.length === 1 ? "cliente" : "clientes" : records.length === 1 ? "registro" : "registros"}${key === "clients" && records.length !== data.clients.length ? ` de ${data.clients.length}` : ""}`;
+  const canEditRecords = currentRole !== "usuario";
+  const tableActionsHeader = canEditRecords ? "<th scope=\"col\">Acciones</th>" : "";
   return `
     <div class="page-heading">
-      <div><p class="eyebrow">GESTIÓN OPERATIVA</p><h1>${escapeHtml(module.label)}</h1><p>${escapeHtml(module.description)}</p></div>
-      <button class="button button-primary" data-action="new" type="button"><span aria-hidden="true">+</span> Nuevo ${escapeHtml(module.singular)}</button>
+      <div><p class="eyebrow">${currentRole === "usuario" ? "PORTAL DEL CLIENTE" : "GESTIÓN OPERATIVA"}</p><h1>${currentRole === "usuario" ? "Mis cotizaciones" : escapeHtml(module.label)}</h1><p>${currentRole === "usuario" ? "Consulta tus solicitudes y envía una nueva. Solo se mostrarán cotizaciones asociadas al correo verificado de tu cuenta." : escapeHtml(module.description)}</p></div>
+      <button class="button button-primary" data-action="new" type="button"><span aria-hidden="true">+</span> ${currentRole === "usuario" ? "Solicitar cotización" : `Nuevo ${escapeHtml(module.singular)}`}</button>
     </div>
     <div class="table-toolbar ${["clients", "products"].includes(key) ? "clients-toolbar" : ""}">
       <input class="search-input" id="record-search" type="search" placeholder="Buscar ${escapeHtml(module.label.toLocaleLowerCase("es"))}${key === "products" ? " en Google Sheets" : ""}..." aria-label="Buscar en ${escapeHtml(module.label)}${key === "products" ? " en Google Sheets" : ""}" value="${escapeHtml(query)}">
@@ -805,9 +886,9 @@ function renderModule(key, query = "") {
     ${key === "products" ? `${renderProductOverview()}${renderProductWorkspace()}` : ""}
     <div class="table-wrap">
       <table class="records-table">
-        <thead><tr>${module.columns.map((column) => `<th scope="col">${escapeHtml(column.label)}</th>`).join("")}<th scope="col">Acciones</th></tr></thead>
+        <thead><tr>${module.columns.map((column) => `<th scope="col">${escapeHtml(column.label)}</th>`).join("")}${tableActionsHeader}</tr></thead>
         <tbody>
-          ${records.length ? records.map((record) => `<tr data-record-id="${escapeHtml(record.id)}">${module.columns.map((column) => `<td class="${column.primary ? "primary-cell" : ""}">${renderCell(record, column)}</td>`).join("")}<td><div class="row-actions"><button class="text-button" data-action="edit" data-id="${escapeHtml(record.id)}" type="button">Editar</button>${key === "quotes" ? "" : `<button class="text-button danger" data-action="delete" data-id="${escapeHtml(record.id)}" type="button">Eliminar</button>`}</div></td></tr>`).join("") : `<tr><td class="table-empty" colspan="${module.columns.length + 1}">${normalizedQuery || hasClientFilters ? "No se encontraron coincidencias con estos filtros." : key === "products" ? "Aún no hay productos aprobados en Google Sheets. Revisa los candidatos locales arriba o agrega un producto manualmente." : `Todavía no hay ${escapeHtml(module.label.toLocaleLowerCase("es"))}. Usa “Nuevo ${escapeHtml(module.singular)}” para agregar el primero.`}</td></tr>`}
+          ${records.length ? records.map((record) => `<tr data-record-id="${escapeHtml(record.id)}">${module.columns.map((column) => `<td class="${column.primary ? "primary-cell" : ""}">${renderCell(record, column)}</td>`).join("")}${canEditRecords ? `<td><div class="row-actions"><button class="text-button" data-action="edit" data-id="${escapeHtml(record.id)}" type="button">Editar</button>${key === "quotes" ? "" : `<button class="text-button danger" data-action="delete" data-id="${escapeHtml(record.id)}" type="button">Eliminar</button>`}</div></td>` : ""}</tr>`).join("") : `<tr><td class="table-empty" colspan="${module.columns.length + (canEditRecords ? 1 : 0)}">${normalizedQuery || hasClientFilters ? "No se encontraron coincidencias con estos filtros." : currentRole === "usuario" ? "Aún no hay cotizaciones asociadas a tu correo. Envía una solicitud nueva y el equipo IPE3 la revisará." : key === "products" ? "Aún no hay productos aprobados en Google Sheets. Revisa los candidatos locales arriba o agrega un producto manualmente." : `Todavía no hay ${escapeHtml(module.label.toLocaleLowerCase("es"))}. Usa “Nuevo ${escapeHtml(module.singular)}” para agregar el primero.`}</td></tr>`}
         </tbody>
       </table>
     </div>
@@ -1626,21 +1707,30 @@ async function loadCompanyCatalog() {
 }
 
 function applyRoleNavigation() {
-  const allowedByRole = {
-    superadmin: ["dashboard", "calendar", "documents", "clients", "quotes", "projects", "tasks", "expenses", "equipment", "products"],
-    admin: ["dashboard", "calendar", "documents", "clients", "quotes", "projects", "tasks", "expenses", "equipment", "products"],
-    tecnico: ["dashboard", "calendar", "projects", "tasks", "equipment"],
-    usuario: ["quotes"],
-  };
-  const allowed = allowedByRole[currentRole] || [];
+  const allowed = ROLE_VIEWS[currentRole] || [];
   document.querySelectorAll(".nav-item").forEach((item) => {
     item.hidden = !allowed.includes(item.dataset.view);
   });
-  document.querySelector("#profile-email").textContent =
-    `${currentRole ? ({ superadmin: "Superadministrador", admin: "Administrador", tecnico: "Técnico", usuario: "Usuario cliente" })[currentRole] : ""} · ${currentUser?.email || ""}`;
+  document.querySelector("#nav-role-label").textContent = currentRole === "usuario" ? "MI CUENTA" : currentRole === "tecnico" ? "OPERACIONES TÉCNICAS" : "ADMINISTRACIÓN";
+  document.querySelector("#profile-email").textContent = `${ROLE_LABELS[currentRole] || ""} · ${currentUser?.email || ""}`;
+  const isAdmin = ["superadmin", "admin"].includes(currentRole);
+  document.querySelector("#import-button").hidden = !isAdmin;
+  document.querySelector("#export-button").hidden = !isAdmin;
+}
+
+function canAccessView(view) {
+  return (ROLE_VIEWS[currentRole] || []).includes(view);
+}
+
+function canWriteModule(module) {
+  if (!canAccessView(module)) return false;
+  if (currentRole === "usuario") return module === "quotes";
+  if (currentRole === "tecnico") return ["projects", "tasks", "equipment"].includes(module);
+  return ["superadmin", "admin"].includes(currentRole);
 }
 
 function render(query = "") {
+  if (!canAccessView(activeView)) activeView = "dashboard";
   document.querySelector("#current-section").textContent = NAV_LABELS[activeView];
   document.querySelectorAll(".nav-item").forEach((item) => {
     const selected = item.dataset.view === activeView;
@@ -1655,12 +1745,17 @@ function render(query = "") {
     : activeView === "documents"
       ? renderDocuments()
       : renderModule(activeView, query);
-  document.querySelector("#add-button").hidden = ["dashboard", "documents", "calendar"].includes(activeView);
+  document.querySelector("#add-button").hidden =
+    ["dashboard", "documents", "calendar"].includes(activeView) || !canWriteModule(activeView);
   sidebar.classList.remove("is-open");
   document.querySelector("#menu-button").setAttribute("aria-expanded", "false");
 }
 
 function openModal(record = null) {
+  if (!canWriteModule(activeView)) {
+    notify("Tu perfil no tiene permiso para modificar este módulo.", true);
+    return;
+  }
   const module = MODULES[activeView];
   if (!module) {
     activeView = "clients";
@@ -1669,9 +1764,14 @@ function openModal(record = null) {
   const currentModule = MODULES[activeView];
   editingRecordId = record?.id || null;
   document.querySelector("#modal-title").textContent = record ? `Editar ${currentModule.singular}` : `Nuevo ${currentModule.singular}`;
-  formFields.innerHTML = currentModule.fields.map((field) => {
+  const visibleFields = currentRole === "usuario"
+    ? currentModule.fields.filter((field) => !["code", "amount", "status"].includes(field.key))
+    : currentModule.fields;
+  formFields.innerHTML = visibleFields.map((field) => {
     const id = `field-${field.key}`;
-    const value = record?.[field.key] ?? (field.type === "date" && field.key === "date" ? new Date().toISOString().slice(0, 10) : "");
+    const value = record?.[field.key] ??
+      (currentRole === "usuario" && field.key === "client" ? currentUser?.displayName || "" :
+        field.type === "date" && field.key === "date" ? new Date().toISOString().slice(0, 10) : "");
     let control;
     if (field.type === "select") {
       control = `<select class="field-control" id="${id}" name="${field.key}" ${field.required ? "required" : ""}><option value="">Selecciona...</option>${field.options.map((option) => `<option value="${escapeHtml(option)}" ${value === option ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select>`;
@@ -1711,6 +1811,10 @@ function animateRecordRow(recordId, className) {
 
 async function handleSubmit(event) {
   event.preventDefault();
+  if (!canWriteModule(activeView)) {
+    notify("Tu perfil no tiene permiso para modificar este módulo.", true);
+    return;
+  }
   if (recordForm.dataset.saving === "true") return;
   const submitButton = recordForm.querySelector('button[type="submit"]');
   const originalButtonContent = submitButton.innerHTML;
@@ -1722,6 +1826,12 @@ async function handleSubmit(event) {
     const formValues = Object.fromEntries(new FormData(recordForm).entries());
     const existing = editingRecordId ? data[moduleKey].find((record) => record.id === editingRecordId) : null;
     const record = { ...existing, ...formValues, id: existing?.id || newId(), createdAt: existing?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() };
+    if (currentRole === "usuario" && moduleKey === "quotes") {
+      record.code = `CLI-${record.id}`;
+      record.ownerEmail = currentUser.email.toLowerCase();
+      record.status = "Nueva";
+      record.amount = "";
+    }
     if (moduleKey === "products") {
       record.salePrice = Math.round(Number(record.distributorPrice) * 1.3 * 100) / 100;
     }
@@ -1748,6 +1858,10 @@ async function handleSubmit(event) {
 }
 
 async function deleteRecord(id, button) {
+  if (!canWriteModule(activeView) || currentRole === "usuario") {
+    notify("Tu perfil no tiene permiso para eliminar este registro.", true);
+    return;
+  }
   if (activeView === "quotes") {
     notify("Las cotizaciones recibidas se conservan como historial; cambia su estado en lugar de eliminarlas.", true);
     return;
@@ -1819,6 +1933,7 @@ function importBackup(file) {
 }
 
 document.querySelectorAll(".nav-item").forEach((button) => button.addEventListener("click", () => {
+  if (!canAccessView(button.dataset.view)) return;
   activeView = button.dataset.view;
   render();
   if (activeView === "products") void loadLocalProductCatalog();
@@ -1830,6 +1945,10 @@ content.addEventListener("click", (event) => {
   const target = event.target.closest("[data-view], [data-action]");
   if (!target) return;
   if (target.dataset.view) {
+    if (!canAccessView(target.dataset.view)) {
+      notify("Esta sección no está disponible para tu perfil.", true);
+      return;
+    }
     activeView = target.dataset.view;
     render();
     if (activeView === "products") void loadLocalProductCatalog();
@@ -1895,7 +2014,9 @@ content.addEventListener("click", (event) => {
     localProductLimit += 50;
     render(document.querySelector("#record-search")?.value || "");
   }
-  if (target.dataset.action === "edit") openModal(data[activeView].find((record) => record.id === target.dataset.id));
+  if (target.dataset.action === "edit" && currentRole !== "usuario" && canWriteModule(activeView)) {
+    openModal(data[activeView].find((record) => record.id === target.dataset.id));
+  }
   if (target.dataset.action === "delete") deleteRecord(target.dataset.id, target);
   if (target.dataset.action === "more-documents") {
     documentLimit += 100;

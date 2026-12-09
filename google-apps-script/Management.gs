@@ -13,7 +13,7 @@ const ALMA_MANAGEMENT_FIELDS = {
     enums: { status: ["Por revisar", "Activo", "Prospecto", "Inactivo"] },
   },
   quotes: {
-    text: { code: 100, client: 180, service: 120, date: 10, status: 40, notes: 4000 },
+    text: { code: 100, client: 180, ownerEmail: 254, service: 120, date: 10, status: 40, notes: 4000 },
     required: ["code", "client", "service", "date", "status"],
     enums: { status: ["Nueva", "Contactada", "Enviada", "Aceptada", "Rechazada", "Completada"] },
     numbers: { amount: { min: 0, optional: true } },
@@ -52,7 +52,7 @@ function handleAlmaManagementRequest_(data) {
 
   if (action === "bootstrap") {
     const role = getAlmaManagementRole_(identity);
-    return { success: true, role: role, records: getAlmaRoleScopedRecords_(role) };
+    return { success: true, role: role, records: getAlmaRoleScopedRecords_(role, identity) };
   }
   if (["calendarList", "calendarUpsert", "calendarDelete"].indexOf(action) >= 0) {
     if (getAlmaManagementRole_(identity) === "usuario") throw new Error("Los usuarios clientes no tienen acceso al calendario operativo.");
@@ -75,6 +75,16 @@ function handleAlmaManagementRequest_(data) {
       if (role === "usuario" && data.module !== "quotes") throw new Error("Los usuarios solo pueden solicitar o actualizar cotizaciones propias.");
       if (role === "tecnico" && ["projects", "tasks", "equipment"].indexOf(data.module) < 0) throw new Error("El perfil técnico no puede modificar este módulo.");
       const record = normalizeAlmaManagementRecord_(data.module, data.record);
+      if (role === "usuario") {
+        const existingQuote = readAlmaQuotes_(getAlmaManagementSpreadsheet_()).some(function (quote) {
+          return quote.id === record.id || quote.code === record.code;
+        });
+        if (existingQuote) throw new Error("Los clientes pueden enviar solicitudes nuevas, pero no modificar cotizaciones existentes.");
+        record.id = record.code;
+        record.ownerEmail = identity.email;
+        record.status = "Nueva";
+        record.amount = "";
+      }
       upsertAlmaManagementRecord_(data.module, record);
       logAlmaManagementAction_(identity, action, data.module, record.id);
       return { success: true };
@@ -188,11 +198,21 @@ function setAlmaManagementRole_(email, role) {
   else properties.deleteProperty("ALMA_APPROVED_EMAILS");
 }
 
-function getAlmaRoleScopedRecords_(role) {
+function getAlmaRoleScopedRecords_(role, identity) {
   const records = getAlmaManagementRecords_();
   if (role === "superadmin" || role === "admin") return records;
   if (role === "tecnico") return { projects: records.projects || [], tasks: records.tasks || [], equipment: records.equipment || [], quotes: [], clients: [], expenses: [], products: [] };
-  if (role === "usuario") return { quotes: records.quotes || [], projects: [], tasks: [], equipment: [], clients: [], expenses: [], products: [] };
+  if (role === "usuario") return {
+    quotes: (records.quotes || []).filter(function (quote) {
+      return String(quote.ownerEmail || "").trim().toLowerCase() === identity.email;
+    }),
+    projects: [],
+    tasks: [],
+    equipment: [],
+    clients: [],
+    expenses: [],
+    products: [],
+  };
   return {};
 }
 
@@ -443,6 +463,7 @@ function readAlmaQuotes_(spreadsheet) {
       id: String(row[0]),
       code: String(row[0]),
       client: String(row[2] || ""),
+      ownerEmail: String(row[4] || "").trim().toLowerCase(),
       service: String(row[6] || ""),
       amount: row[amountColumn - 1] === "" ? "" : Number(row[amountColumn - 1]),
       date: date,
@@ -575,6 +596,9 @@ function batchUpsertAlmaQuotes_(records) {
     row[0] = safeSheetText_(record.code || record.id, 100);
     row[1] = date;
     row[2] = safeSheetText_(record.client, 180);
+    if (record.ownerEmail || found === undefined) {
+      row[4] = safeSheetText_(record.ownerEmail || "", 254);
+    }
     row[6] = safeSheetText_(record.service, 120);
     row[12] = safeSheetText_(record.notes, 4000);
     row[13] = safeSheetText_(record.status, 40);

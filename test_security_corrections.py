@@ -44,6 +44,23 @@ class SecurityCorrectionsTests(unittest.TestCase):
             code,
         )
 
+    def test_customer_quotes_are_scoped_to_verified_email(self):
+        code = (ROOT / "google-apps-script" / "Code.gs").read_text(encoding="utf-8")
+        self.assertIn('ownerEmail: String(row[4] || "").trim().toLowerCase()', code)
+        self.assertIn('String(quote.ownerEmail || "").trim().toLowerCase() === identity.email', code)
+        self.assertIn("record.ownerEmail = identity.email", code)
+        self.assertIn('record.status = "Nueva"', code)
+        self.assertIn("Los clientes pueden enviar solicitudes nuevas, pero no modificar cotizaciones existentes.", code)
+        self.assertIn('row[4] = safeSheetText_(record.ownerEmail || "", 254)', code)
+
+    def test_each_role_has_a_separate_dashboard_and_restricted_controls(self):
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        self.assertIn('if (currentRole === "usuario") return renderClientDashboard();', app)
+        self.assertIn('if (currentRole === "tecnico") return renderTechnicianDashboard();', app)
+        self.assertIn('usuario: ["dashboard", "quotes"]', app)
+        self.assertIn("document.querySelector(\"#import-button\").hidden = !isAdmin;", app)
+        self.assertIn("document.querySelector(\"#export-button\").hidden = !isAdmin;", app)
+
 
 if __name__ == "__main__":
     unittest.main()
