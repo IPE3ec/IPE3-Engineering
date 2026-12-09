@@ -1,11 +1,11 @@
-const CACHE_NAME = "ipe3-alma-shell-v25";
+const CACHE_NAME = "ipe3-alma-shell-v26";
 const LEGACY_CACHE_NAME = "ipe3-v3.0.0";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./login.html",
-  "./styles.css?v=25",
-  "./app.js?v=25",
+  "./styles.css?v=26",
+  "./app.js?v=26",
   "./manifest.webmanifest",
   "./assets/alma-icon.svg",
   "./assets/alma-192.png",
@@ -39,13 +39,18 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   if (!SHELL_URLS.has(event.request.url)) return;
-  event.respondWith(
-    caches.match(event.request, { cacheName: CACHE_NAME }).then((cached) => cached || fetch(event.request).then((response) => {
+  event.respondWith((async () => {
+    try {
+      const response = await fetch(event.request);
       if (response.ok) {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        const cache = await caches.open(CACHE_NAME);
+        await cache.put(event.request, response.clone());
       }
       return response;
-    }))
-  );
+    } catch (error) {
+      const cached = await caches.match(event.request, { cacheName: CACHE_NAME });
+      if (cached) return cached;
+      throw error;
+    }
+  })());
 });
