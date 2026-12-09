@@ -1922,6 +1922,43 @@ document.querySelector("#menu-button").addEventListener("click", (event) => {
 
 initializeFirebaseAuth();
 
+let deferredInstallPrompt = null;
+const installButton = document.querySelector("#pwa-install");
+const installStatus = document.querySelector("#pwa-install-status");
+const isInstalled = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+
+if (isInstalled) {
+  installButton.hidden = true;
+  installStatus.hidden = true;
+}
+
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  installButton.textContent = "Instalar ALMA AI";
+  installStatus.textContent = "Instálala para abrirla desde la pantalla de inicio, como una aplicación.";
+});
+
+installButton.addEventListener("click", async () => {
+  if (!deferredInstallPrompt) {
+    installStatus.textContent = "Android: abre el menú del navegador y elige «Instalar aplicación» o «Añadir a pantalla de inicio». iPhone/iPad: en Safari, toca Compartir y luego «Añadir a pantalla de inicio». En Windows: usa el icono Instalar de Chrome o Edge.";
+    return;
+  }
+
+  deferredInstallPrompt.prompt();
+  const { outcome } = await deferredInstallPrompt.userChoice;
+  deferredInstallPrompt = null;
+  installStatus.textContent = outcome === "accepted"
+    ? "ALMA AI se está instalando en tu dispositivo."
+    : "Puedes instalarla cuando quieras desde el menú del navegador.";
+});
+
+window.addEventListener("appinstalled", () => {
+  installButton.hidden = true;
+  installStatus.hidden = true;
+  deferredInstallPrompt = null;
+});
+
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("./service-worker.js").catch(() => {

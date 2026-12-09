@@ -5,13 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#081015">
     <meta name="description" content="Panel de gestión operativa de IPE3 Engineering.">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="ALMA AI">
     <title>ALMA AI | Gestión IPE3</title>
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
     <link rel="preconnect" href="https://script.google.com" crossorigin>
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./assets/alma-icon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="./styles.css?v=23">
+    <link rel="apple-touch-icon" href="./assets/alma-192.png">
+    <link rel="stylesheet" href="./styles.css?v=24">
   </head>
   <body>
     <main class="auth-gate" id="auth-gate">
@@ -35,6 +38,10 @@
         </form>
         <button class="button button-quiet signup-button" id="signup-button" type="button" disabled>Crear cuenta</button>
         <button class="button button-quiet google-login" id="google-login" type="button" disabled>Continuar con Google</button>
+        <button class="button button-quiet pwa-install" id="pwa-install" type="button">Instalar ALMA AI</button>
+        <p class="pwa-install-status" id="pwa-install-status" role="status" aria-live="polite">
+          Android: menú del navegador &gt; Instalar aplicación. iPhone/iPad: Compartir &gt; Añadir a pantalla de inicio.
+        </p>
         <button class="text-button auth-sign-out" id="resend-verification" type="button" hidden>Reenviar correo de verificación</button>
         <button class="text-button auth-sign-out" id="gate-sign-out" type="button" hidden>Cerrar sesión</button>
         <p class="auth-status" id="auth-status" role="status" aria-live="polite"></p>
@@ -184,6 +191,6 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="./config.js"></script>
-    <script src="./app.js?v=23" defer></script>
+    <script src="./app.js?v=24" defer></script>
   </body>
 </html>

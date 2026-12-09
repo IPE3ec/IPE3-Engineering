@@ -45,6 +45,9 @@ a { color: inherit; text-decoration: none; }
 .auth-form .button:disabled { transform: none; border-color: rgba(112,190,207,.16); background: linear-gradient(145deg, #1a333d, #11232a); color: #86aeb8; opacity: .8; box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 3px 0 #071014; cursor: not-allowed; }
 .signup-button { width: 100%; min-height: 44px; margin-top: 16px; border-radius: 10px; }
 .google-login { width: 100%; min-height: 44px; margin-top: 9px; border-radius: 10px; }
+.pwa-install { width: 100%; min-height: 44px; margin-top: 9px; border-radius: 10px; }
+.pwa-install-status { margin: 10px 0 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
+.pwa-install-status[hidden] { display: none; }
 .signup-button:disabled, .google-login:disabled { opacity: .62; cursor: not-allowed; }
 .auth-status { min-height: 20px; margin: 14px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .auth-status.is-error { color: #ffc0c0; }

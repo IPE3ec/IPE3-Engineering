@@ -1,9 +1,10 @@
-const CACHE_NAME = "ipe3-alma-shell-v23";
+const CACHE_NAME = "ipe3-alma-shell-v24";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=23",
-  "./app.js?v=23",
+  "./login.html",
+  "./styles.css?v=24",
+  "./app.js?v=24",
   "./manifest.webmanifest",
   "./assets/alma-icon.svg",
   "./assets/alma-192.png",
@@ -12,7 +13,15 @@ const APP_SHELL = [
 const SHELL_URLS = new Set(APP_SHELL.map((path) => new URL(path, self.registration.scope).href));
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(APP_SHELL))
+      .then(() => self.skipWaiting())
+      .catch((error) => {
+        console.error("ALMA AI: no se pudo guardar la aplicación para uso sin conexión.", error);
+        throw error;
+      })
+  );
 });
 
 self.addEventListener("activate", (event) => {

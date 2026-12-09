@@ -27,6 +27,14 @@ No compartas contraseñas de Firebase, credenciales de Google ni archivos de ser
 
 El botón **Calendario** consulta y administra citas del calendario compartido configurado. Las citas creadas desde ALMA se pueden editar o eliminar; los otros eventos del calendario se muestran como solo lectura. **Mi perfil** permite cambiar el nombre y la URL HTTPS de la foto en el perfil de Firebase; no modifica el perfil de Google. En Clientes, **Giro de negocio** admite sugerencias y valores personalizados.
 
+## Instalar ALMA AI en celular o computadora
+
+ALMA AI es una PWA: no hace falta crear ni instalar un APK separado. En Android, abre el sitio HTTPS en Chrome y usa **Instalar aplicación** o **Añadir a pantalla de inicio**. En iPhone o iPad, abre el sitio en Safari, toca **Compartir** y elige **Añadir a pantalla de inicio**. En Windows, usa el icono **Instalar** de Chrome o Edge. La aplicación instalada recibe las actualizaciones al volver a conectarse.
+
+El modo sin conexión conserva la interfaz, pero iniciar sesión, sincronizar con Google Sheets y usar Google Calendar requiere conexión a internet.
+
+El enlace anterior `login.html` redirige a la entrada actual (`index.html`).
+
 ## Ejecutar en la computadora
 
 Los service workers y la instalación PWA requieren HTTPS o `localhost`; no abras `index.html` directamente como archivo. Desde esta carpeta ejecuta:
