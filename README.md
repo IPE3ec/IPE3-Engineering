@@ -10,7 +10,7 @@ El backend usa el correo verificado de Firebase y una lista de administradores c
 
 ## Configurar Firebase y Apps Script
 
-1. En Firebase, habilita Email/Password y, si se usará, Google como proveedor de acceso. Añade el dominio HTTPS de publicación a los dominios autorizados. Crea las cuentas del equipo y exige que sus correos estén verificados.
+1. En Firebase Console → **Authentication → Sign-in method**, habilita **Email/Password** y **Google**. En **Authentication → Settings → Authorized domains**, añade `ipe3ec.github.io` (y `localhost` si pruebas localmente). Google crea la cuenta de Firebase en el primer acceso; no hay que registrarla aparte.
 2. En `config.js`, reemplaza los valores `REEMPLAZAR_*` por la configuración web de Firebase. Conserva el `apiUrl` de Apps Script. La configuración web de Firebase es pública; **no pongas contraseñas, claves de servicio ni credenciales privadas en este archivo**.
 3. En el editor de Apps Script, abre el `Code.gs` existente. Copia el contenido completo del archivo local `google-apps-script/Code.gs` y reemplázalo; luego crea un archivo `Calendar.gs` y copia el contenido de `google-apps-script/Calendar.gs`. El archivo completo conserva las rutas `alma`, `rewards` y cotizaciones, y añade `management`. **No añadas también `Management.gs`** si reemplazaste `Code.gs`, pues duplicaría funciones. Si prefieres conservar el archivo actual, añade `Management.gs` y `Calendar.gs` como archivos separados y agrega solo la ruta `management` antes de la ruta de cotizaciones en `doPost`.
 4. En **Configuración del proyecto → Propiedades del script**, define:
@@ -21,7 +21,7 @@ El backend usa el correo verificado de Firebase y una lista de administradores c
    - `SPREADSHEET_ID`: conserva el valor existente si ya está configurado. Si falta, el código existente del cotizador puede crear y registrar la hoja.
 5. En Apps Script, ejecuta `authorizeAlmaCalendarAccess` una vez desde el editor y acepta el permiso de Google Calendar. Luego guarda y vuelve a implementar la aplicación web como una versión nueva, ejecutándola con la cuenta de IPE3 y conservando la URL `/exec` configurada en `config.js`. Si el acceso web existente requiere que el servicio reciba solicitudes públicas, conserva ese ajuste: cada solicitud `management` verifica un token válido de Firebase y la lista de correos autorizados antes de leer o cambiar datos. La ruta pública existente de cotizaciones sigue teniendo su comportamiento actual; no compartas la URL como si fuera una contraseña.
 
-6. En ALMA, escribe el correo y una contraseña, usa **Crear cuenta y enviar verificación** y confirma el correo desde el mensaje que recibas. Después inicia sesión. La cuenta solo accederá a los datos si su correo coincide con `ALMA_ADMIN_EMAILS`. Para permitir acceso a más personas, autoriza sus correos en esa propiedad.
+6. Para registrarse con correo, escribe el correo y una contraseña, usa **Crear cuenta** y confirma el correo desde el mensaje que recibas. Para entrar con Google por primera vez, usa **Continuar con Google**. En ambos casos, la cuenta solo accederá a los datos si el correo coincide con `ALMA_ADMIN_EMAILS`; si Google autentica pero ALMA rechaza el acceso, autoriza ese correo en esa propiedad.
 
 No compartas contraseñas de Firebase, credenciales de Google ni archivos de servicio. Si cambian las propiedades del script, revisa la implementación activa y publica una versión nueva cuando corresponda.
 

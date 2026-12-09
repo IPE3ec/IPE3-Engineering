@@ -222,6 +222,29 @@ function setAuthStatus(message, isError = false) {
   status.classList.toggle("is-error", isError);
 }
 
+function formatAuthError(error) {
+  const messages = {
+    "auth/account-exists-with-different-credential": "Ya existe una cuenta con ese correo. Prueba el método con el que la registraste originalmente.",
+    "auth/email-already-in-use": "Ese correo ya tiene una cuenta. Inicia sesión en vez de crear otra.",
+    "auth/invalid-credential": "El correo o la contraseña no coinciden. Revisa la clave con «Mostrar» o crea la cuenta si aún no existe.",
+    "auth/invalid-email": "Escribe un correo electrónico válido.",
+    "auth/network-request-failed": "No se pudo conectar con Firebase. Revisa tu conexión a Internet e inténtalo otra vez.",
+    "auth/operation-not-allowed": "Este método está desactivado en Firebase Authentication. Habilita Google o Correo/contraseña en los proveedores de acceso.",
+    "auth/popup-blocked": "El navegador bloqueó la ventana de Google. Vuelve a intentarlo y permite las ventanas emergentes.",
+    "auth/popup-closed-by-user": "Se cerró la ventana de Google antes de terminar el acceso.",
+    "auth/too-many-requests": "Hubo demasiados intentos. Espera un momento antes de volver a probar.",
+    "auth/unauthorized-domain": "Firebase no autoriza este sitio. Añade ipe3ec.github.io en Authentication > Settings > Authorized domains.",
+    "auth/user-not-found": "No existe una cuenta con ese correo. Si quieres registrarte con Google, usa «Continuar con Google».",
+    "auth/weak-password": "La contraseña es demasiado corta; usa al menos 6 caracteres.",
+    "auth/wrong-password": "La contraseña no coincide. Usa «Mostrar» para revisarla antes de volver a intentar."
+  };
+  return messages[error?.code] || error?.message || "No se pudo completar el acceso. Inténtalo otra vez.";
+}
+
+function shouldUseGoogleRedirect() {
+  return Boolean(navigator.userAgentData?.mobile) || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+}
+
 function isAuthConfigurationReady() {
   const config = window.ALMA_CONFIG || {};
   const firebase = config.firebase || {};
@@ -453,8 +476,13 @@ async function initializeFirebaseAuth() {
     authSdk.onAuthStateChanged(firebaseAuth, (user) => {
       handleAuthenticatedUser(user).catch((error) => showAuthGate(error.message, true, true));
     });
+    try {
+      await authSdk.getRedirectResult(firebaseAuth);
+    } catch (error) {
+      setAuthStatus(formatAuthError(error), true);
+    }
   } catch (error) {
-    showAuthGate(`No se pudo iniciar Firebase: ${error.message || "revisa la conexión y config.js"}`, true);
+    showAuthGate(`No se pudo iniciar Firebase: ${formatAuthError(error)}`, true);
   }
 }
 
@@ -1817,6 +1845,14 @@ document.querySelector("#import-file").addEventListener("change", (event) => {
   event.target.value = "";
 });
 recordForm.addEventListener("submit", handleSubmit);
+document.querySelector("#toggle-password").addEventListener("click", (event) => {
+  const input = document.querySelector("#login-password");
+  const isVisible = input.type === "text";
+  input.type = isVisible ? "password" : "text";
+  event.currentTarget.textContent = isVisible ? "Mostrar" : "Ocultar";
+  event.currentTarget.setAttribute("aria-label", isVisible ? "Mostrar contraseña" : "Ocultar contraseña");
+  event.currentTarget.setAttribute("aria-pressed", String(!isVisible));
+});
 document.querySelector("#profile-button").addEventListener("click", openProfileDialog);
 document.querySelector("#profile-form").addEventListener("submit", saveProfile);
 document.querySelector("#close-profile").addEventListener("click", closeProfileDialog);
@@ -1841,7 +1877,7 @@ document.querySelector("#login-form").addEventListener("submit", async (event) =
   try {
     await firebaseModules.signInWithEmailAndPassword(firebaseAuth, form.get("email"), form.get("password"));
   } catch (error) {
-    setAuthStatus(error.message || "No se pudo iniciar sesión.", true);
+    setAuthStatus(formatAuthError(error), true);
   } finally {
     button.disabled = false;
   }
@@ -1863,18 +1899,33 @@ document.querySelector("#signup-button").addEventListener("click", async () => {
     await firebaseModules.signOut(firebaseAuth);
     setAuthStatus("Cuenta creada. Revisa tu correo, verifica la dirección y luego inicia sesión.");
   } catch (error) {
-    setAuthStatus(error.message || "No se pudo crear la cuenta o enviar el correo de verificación.", true);
+    setAuthStatus(formatAuthError(error), true);
   } finally {
     button.disabled = false;
   }
 });
 document.querySelector("#google-login").addEventListener("click", async () => {
   if (!firebaseModules || !firebaseAuth) return;
-  setAuthStatus("Abriendo el acceso de Google...");
+  const provider = new firebaseModules.GoogleAuthProvider();
+  setAuthStatus(shouldUseGoogleRedirect() ? "Abriendo el acceso de Google en esta pestaña..." : "Abriendo el acceso de Google...");
   try {
-    await firebaseModules.signInWithPopup(firebaseAuth, new firebaseModules.GoogleAuthProvider());
+    if (shouldUseGoogleRedirect()) {
+      await firebaseModules.signInWithRedirect(firebaseAuth, provider);
+      return;
+    }
+    await firebaseModules.signInWithPopup(firebaseAuth, provider);
   } catch (error) {
-    setAuthStatus(error.message || "No se pudo iniciar sesión con Google.", true);
+    if (error.code === "auth/popup-blocked") {
+      try {
+        setAuthStatus("El navegador bloqueó la ventana; continuando con Google en esta pestaña...");
+        await firebaseModules.signInWithRedirect(firebaseAuth, provider);
+        return;
+      } catch (redirectError) {
+        setAuthStatus(formatAuthError(redirectError), true);
+        return;
+      }
+    }
+    setAuthStatus(formatAuthError(error), true);
   }
 });
 document.querySelector("#resend-verification").addEventListener("click", async () => {
@@ -1885,7 +1936,7 @@ document.querySelector("#resend-verification").addEventListener("click", async (
     await firebaseModules.sendEmailVerification(currentUser);
     setAuthStatus("Enviamos otro correo de verificación. Revisa también la carpeta de spam.");
   } catch (error) {
-    setAuthStatus(error.message || "No se pudo reenviar el correo de verificación.", true);
+    setAuthStatus(formatAuthError(error), true);
   } finally {
     button.disabled = false;
   }
