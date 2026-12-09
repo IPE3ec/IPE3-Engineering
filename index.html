@@ -25,7 +25,7 @@
         </a>
         <p class="eyebrow">ACCESO ADMINISTRATIVO</p>
         <h1 id="auth-title">Ingresa a ALMA AI</h1>
-        <p class="auth-description">Ingresa con tu correo autorizado por IPE3.</p>
+        <p class="auth-description">Ingresa con Google o con tu correo verificado. Si es tu primera vez, solicita acceso para aprobación.</p>
         <div class="privacy-banner auth-config-note" id="auth-config-note">
           El acceso no está disponible. Revisa la configuración de Firebase y Apps Script.
         </div>
@@ -41,12 +41,14 @@
         </form>
         <button class="button button-quiet signup-button" id="signup-button" type="button" disabled>Crear cuenta</button>
         <button class="button button-quiet google-login" id="google-login" type="button" disabled>Continuar con Google</button>
-        <p class="auth-help">Si es la primera vez, Google crea tu cuenta al elegir «Continuar con Google». El correo debe estar autorizado por IPE3.</p>
+        <p class="auth-help">Google confirma tu identidad; ALMA guarda solo tu correo, nombre y fecha de solicitud. Nunca guardamos tu contraseña.</p>
         <button class="button button-quiet pwa-install" id="pwa-install" type="button">Instalar ALMA AI</button>
         <p class="pwa-install-status" id="pwa-install-status" role="status" aria-live="polite">
           Android: menú del navegador &gt; Instalar aplicación. iPhone/iPad: Compartir &gt; Añadir a pantalla de inicio.
         </p>
         <button class="text-button auth-sign-out" id="resend-verification" type="button" hidden>Reenviar correo de verificación</button>
+        <button class="button button-quiet auth-access-action" id="check-access" type="button" hidden>Revisar mi solicitud</button>
+        <button class="button button-quiet auth-access-action" id="retry-access" type="button" hidden>Solicitar acceso nuevamente</button>
         <button class="text-button auth-sign-out" id="gate-sign-out" type="button" hidden>Cerrar sesión</button>
         <p class="auth-status" id="auth-status" role="status" aria-live="polite"></p>
       </section>

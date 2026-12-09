@@ -201,6 +201,9 @@ let currentUser = null;
 let firebaseAuth = null;
 let firebaseModules = null;
 let legacyMigrationPrompted = false;
+let accessRequests = [];
+let accessRequestsLoading = false;
+let accessRequestsError = "";
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -335,16 +338,59 @@ async function managementRequest(action, values = {}) {
     throw new Error("Apps Script no devolvió JSON. Verifica la URL y publica la versión actualizada.");
   }
   if (!response.ok || !result.success) {
-    throw new Error(result.message || `Apps Script respondió ${response.status}.`);
+    const message = result.message || `Apps Script respondió ${response.status}.`;
+    if (/acción de gestión no válida/i.test(message)) {
+      throw new Error("Apps Script aún no tiene el flujo de solicitudes. Copia la versión actual de Code.gs y vuelve a implementar la aplicación web.");
+    }
+    throw new Error(message);
   }
   return result;
 }
 
-function showAuthGate(message, isError = false, allowSignOut = false, allowResendVerification = false) {
+async function loadAccessRequests() {
+  accessRequestsLoading = true;
+  accessRequestsError = "";
+  if (activeView === "dashboard") render();
+  try {
+    const result = await managementRequest("listAccessRequests");
+    accessRequests = Array.isArray(result.requests) ? result.requests : [];
+  } catch (error) {
+    accessRequestsError = error.message || "No se pudieron cargar las solicitudes.";
+  } finally {
+    accessRequestsLoading = false;
+    if (activeView === "dashboard") render();
+  }
+}
+
+async function resolveAccessRequest(button) {
+  const email = button.dataset.email;
+  const decision = button.dataset.decision;
+  if (!email || !["approve", "reject"].includes(decision)) return;
+  const actionLabel = decision === "approve" ? "aprobar" : "rechazar";
+  if (!window.confirm(`¿${actionLabel} el acceso de ${email}? ${decision === "approve" ? "Tendrá acceso completo a ALMA AI." : ""}`)) return;
+
+  button.disabled = true;
+  try {
+    await managementRequest("resolveAccessRequest", { email, decision });
+    notify(decision === "approve" ? "Solicitud aprobada; el acceso ya está habilitado." : "Solicitud rechazada.");
+    await loadAccessRequests();
+  } catch (error) {
+    notify(`No se pudo resolver la solicitud: ${error.message}`, true);
+    button.disabled = false;
+  }
+}
+
+function showAuthGate(message, isError = false, allowSignOut = false, allowResendVerification = false, allowCheckAccess = false, allowRetryAccess = false) {
   document.querySelector("#app-shell").hidden = true;
   document.querySelector("#auth-gate").hidden = false;
   document.querySelector("#gate-sign-out").hidden = !allowSignOut;
   document.querySelector("#resend-verification").hidden = !allowResendVerification;
+  document.querySelector("#check-access").hidden = !allowCheckAccess;
+  document.querySelector("#retry-access").hidden = !allowRetryAccess;
+  const card = document.querySelector(".auth-card");
+  card.classList.remove("is-entering");
+  void card.offsetWidth;
+  card.classList.add("is-entering");
   setAuthStatus(message, isError);
 }
 
@@ -419,6 +465,8 @@ async function handleAuthenticatedUser(user) {
   currentUser = user;
   if (!user) {
     data = EMPTY_DATA();
+    accessRequests = [];
+    accessRequestsError = "";
     renderProfileHeader(null);
     showAuthGate("Ingresa con la cuenta administrativa autorizada por IPE3.");
     return;
@@ -428,8 +476,25 @@ async function handleAuthenticatedUser(user) {
     return;
   }
 
-  setAuthStatus("Verificando acceso y cargando datos...");
+  showAuthGate("Verificando autorización...", false, true);
   try {
+    let access = await managementRequest("accessStatus");
+    if (!currentUser || currentUser.uid !== user.uid) return;
+    if (access.status === "notRequested") {
+      access = await managementRequest("requestAccess");
+    }
+    if (!currentUser || currentUser.uid !== user.uid) return;
+    if (access.status !== "approved") {
+      const isPending = access.status === "pending";
+      const message = isPending
+        ? `Tu solicitud para ${user.email} está pendiente de aprobación. Puedes revisar el estado más tarde.`
+        : access.status === "rejected"
+          ? "Tu solicitud anterior fue rechazada. Puedes solicitar una nueva revisión."
+          : "No se pudo determinar el estado de tu acceso. Inténtalo nuevamente.";
+      showAuthGate(message, access.status !== "pending" && access.status !== "rejected", true, false, true, access.status === "rejected");
+      return;
+    }
+
     const result = await managementRequest("bootstrap");
     if (!currentUser || currentUser.uid !== user.uid) return;
     data = normalizeRemoteData(result.records);
@@ -443,10 +508,29 @@ async function handleAuthenticatedUser(user) {
     document.querySelector("#app-shell").hidden = false;
     document.querySelector("#auth-gate").hidden = true;
     render();
+    void loadAccessRequests();
     void loadLocalProductCatalog();
     await loadCompanyCatalog();
   } catch (error) {
     showAuthGate(error.message || "No se pudo conectar con Apps Script.", true, true);
+  }
+}
+
+async function refreshAccessStatus(requestAgain = false) {
+  if (!currentUser) return;
+  const checkButton = document.querySelector("#check-access");
+  const retryButton = document.querySelector("#retry-access");
+  checkButton.disabled = true;
+  retryButton.disabled = true;
+  setAuthStatus(requestAgain ? "Enviando una nueva solicitud..." : "Revisando el estado de tu solicitud...");
+  try {
+    if (requestAgain) await managementRequest("requestAccess");
+    await handleAuthenticatedUser(currentUser);
+  } catch (error) {
+    showAuthGate(error.message || "No se pudo revisar el acceso.", true, true, false, true, requestAgain);
+  } finally {
+    checkButton.disabled = false;
+    retryButton.disabled = false;
   }
 }
 
@@ -527,6 +611,31 @@ function renderStatusBars(records, statuses, field = "status") {
     const width = records.length ? Math.round((count / records.length) * 100) : 0;
     return `<div class="dashboard-bar-row"><span>${escapeHtml(status)}</span><span class="dashboard-bar-track"><span style="width:${width}%"></span></span><strong>${count}</strong></div>`;
   }).join("");
+}
+
+function renderAccessRequestsPanel() {
+  const body = accessRequestsLoading
+    ? '<p class="dashboard-empty" role="status">Cargando solicitudes…</p>'
+    : accessRequestsError
+      ? `<p class="access-request-error" role="alert">${escapeHtml(accessRequestsError)}</p>`
+      : accessRequests.length
+        ? `<div class="access-request-list">${accessRequests.map((request) => `
+            <article class="access-request-row">
+              <span class="access-request-copy"><strong>${escapeHtml(request.name || "Sin nombre")}</strong><small>${escapeHtml(request.email)} · ${escapeHtml(dateLabel(String(request.requestedAt || "").slice(0, 10)))}</small></span>
+              <span class="access-request-actions">
+                <button class="button button-primary access-request-approve" data-action="resolve-access-request" data-decision="approve" data-email="${escapeHtml(request.email)}" type="button">Aprobar</button>
+                <button class="text-button danger" data-action="resolve-access-request" data-decision="reject" data-email="${escapeHtml(request.email)}" type="button">Rechazar</button>
+              </span>
+            </article>`).join("")}</div>`
+        : '<p class="dashboard-empty">No hay solicitudes pendientes.</p>';
+  return `
+    <section class="panel access-requests-panel">
+      <div class="panel-heading">
+        <div><h2>Solicitudes de acceso</h2><p>Al aprobar, se habilita el acceso completo a ALMA AI.</p></div>
+        <button class="text-button" data-action="refresh-access-requests" type="button">Actualizar</button>
+      </div>
+      <div class="access-request-body">${body}</div>
+    </section>`;
 }
 
 function renderDashboard() {
@@ -633,7 +742,8 @@ function renderDashboard() {
           ${activity.length ? activity.map((item) => `<button class="activity-row" data-view="${escapeHtml(item.key)}" type="button"><span class="activity-main"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.label)}</small></span><span class="activity-meta">${dateLabel(item.date?.slice(0, 10))}</span></button>`).join("") : `<div class="empty-state"><strong>Aún no hay registros</strong>Empieza creando un cliente, una cotización o un proyecto.</div>`}
         </div>
       </section>
-    </div>`;
+    </div>
+    ${renderAccessRequestsPanel()}`;
 }
 
 function renderCell(record, column) {
@@ -1702,6 +1812,8 @@ content.addEventListener("click", (event) => {
     return;
   }
   if (target.dataset.action === "new") openModal();
+  if (target.dataset.action === "refresh-access-requests") void loadAccessRequests();
+  if (target.dataset.action === "resolve-access-request") void resolveAccessRequest(target);
   if (target.dataset.action === "new-calendar-event") openCalendarEventDialog();
   if (target.dataset.action === "add-calendar-event") openCalendarEventDialog(null, target.dataset.date);
   if (target.dataset.action === "edit-calendar-event") {
@@ -1941,6 +2053,8 @@ document.querySelector("#resend-verification").addEventListener("click", async (
     button.disabled = false;
   }
 });
+document.querySelector("#check-access").addEventListener("click", () => refreshAccessStatus());
+document.querySelector("#retry-access").addEventListener("click", () => refreshAccessStatus(true));
 document.querySelector("#gate-sign-out").addEventListener("click", async () => {
   if (!firebaseModules || !firebaseAuth) return;
   try {
