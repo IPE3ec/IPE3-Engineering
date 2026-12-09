@@ -1134,6 +1134,10 @@ function handleAlmaManagementRequest_(data) {
     requireAlmaManagementAdmin_(identity);
     return listAlmaAccessRequests_();
   }
+  if (action === "listAccessUsers") {
+    requireAlmaSuperadmin_(identity);
+    return listAlmaAccessUsers_();
+  }
   if (action === "resolveAccessRequest") {
     requireAlmaManagementAdmin_(identity);
     return resolveAlmaAccessRequest_(identity, data);
@@ -1455,6 +1459,48 @@ function listAlmaAccessRequests_() {
     })
     .sort(function (left, right) { return left.requestedAt.localeCompare(right.requestedAt); });
   return { success: true, requests: requests };
+}
+
+function listAlmaAccessUsers_() {
+  const users = {};
+  const sheet = getAlmaAccessRequestsSheet_(false);
+  if (sheet && sheet.getLastRow() > 1) {
+    const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 7).getDisplayValues();
+    rows.forEach(function (row) {
+      const email = String(row[0] || "").trim().toLowerCase();
+      if (!email) return;
+      const role = getAlmaManagementRole_({ email: email });
+      users[email] = {
+        email: email,
+        name: row[1],
+        role: role,
+        status: role ? "Aprobada" : row[2] === "Pendiente" ? "Pendiente" : row[2] === "Rechazada" ? "Rechazada" : "Sin acceso",
+        requestedAt: row[3],
+      };
+    });
+  }
+
+  const configuredEmails = [
+    getAlmaManagementSuperadmins_(),
+    getAlmaManagementAdminEmails_(),
+    getAlmaManagementTechnicians_(),
+    getAlmaManagementApprovedEmails_(),
+  ].flat();
+  configuredEmails.forEach(function (value) {
+    const email = String(value || "").trim().toLowerCase();
+    if (!email) return;
+    const role = getAlmaManagementRole_({ email: email });
+    const user = users[email] || { email: email, name: "", requestedAt: "" };
+    user.role = role;
+    user.status = role ? "Aprobada" : user.status || "Sin acceso";
+    users[email] = user;
+  });
+
+  return {
+    success: true,
+    users: Object.keys(users).map(function (email) { return users[email]; })
+      .sort(function (left, right) { return left.email.localeCompare(right.email); }),
+  };
 }
 
 function resolveAlmaAccessRequest_(identity, data) {

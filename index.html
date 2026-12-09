@@ -14,7 +14,7 @@
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./assets/alma-icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="./assets/alma-192.png">
-    <link rel="stylesheet" href="./styles.css?v=32">
+    <link rel="stylesheet" href="./styles.css?v=33">
   </head>
   <body>
     <main class="auth-gate" id="auth-gate">
@@ -88,6 +88,7 @@
         <p class="nav-label" id="nav-role-label">GESTIÓN</p>
         <nav class="main-nav" aria-label="Navegación principal">
           <button class="nav-item is-active" data-view="dashboard" type="button"><span class="nav-icon">⌂</span> Resumen</button>
+          <button class="nav-item" data-view="users" type="button"><span class="nav-icon">♙</span> Usuarios</button>
           <button class="nav-item" data-view="calendar" type="button"><span class="nav-icon">▦</span> Calendario</button>
           <button class="nav-item" data-view="clients" type="button"><span class="nav-icon">◉</span> Clientes</button>
           <button class="nav-item" data-view="quotes" type="button"><span class="nav-icon">▤</span> Cotizaciones</button>
@@ -221,6 +222,6 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="./config.js?v=34"></script>
-    <script src="./app.js?v=32" defer></script>
+    <script src="./app.js?v=33" defer></script>
   </body>
 </html>

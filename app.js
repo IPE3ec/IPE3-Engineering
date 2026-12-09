@@ -159,12 +159,13 @@ const MODULES = {
 const EMPTY_DATA = () => Object.fromEntries(Object.keys(MODULES).map((key) => [key, []]));
 const NAV_LABELS = {
   dashboard: "Resumen",
+  users: "Usuarios",
   calendar: "Calendario",
   documents: "Documentos",
   ...Object.fromEntries(Object.entries(MODULES).map(([key, value]) => [key, value.label]))
 };
 const ROLE_VIEWS = {
-  superadmin: ["dashboard", "calendar", "documents", "clients", "quotes", "projects", "tasks", "expenses", "equipment", "products"],
+  superadmin: ["dashboard", "users", "calendar", "documents", "clients", "quotes", "projects", "tasks", "expenses", "equipment", "products"],
   admin: ["dashboard", "calendar", "documents", "clients", "quotes", "projects", "tasks", "expenses", "equipment", "products"],
   tecnico: ["dashboard", "calendar", "projects", "tasks", "equipment"],
   usuario: ["dashboard", "quotes"],
@@ -217,6 +218,11 @@ let legacyMigrationPrompted = false;
 let accessRequests = [];
 let accessRequestsLoading = false;
 let accessRequestsError = "";
+let accessUsers = [];
+let accessUsersLoading = false;
+let accessUsersError = "";
+let accessUsersQuery = "";
+let accessUsersStatusFilter = "";
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -375,6 +381,23 @@ async function loadAccessRequests() {
   }
 }
 
+async function loadAccessUsers() {
+  if (currentRole !== "superadmin") return;
+  accessUsersLoading = true;
+  accessUsersError = "";
+  if (activeView === "users") render();
+  try {
+    const result = await managementRequest("listAccessUsers");
+    if (!Array.isArray(result.users)) throw new Error("La lista de usuarios tiene un formato inesperado.");
+    accessUsers = result.users;
+  } catch (error) {
+    accessUsersError = error.message || "No se pudo cargar la lista de usuarios.";
+  } finally {
+    accessUsersLoading = false;
+    if (activeView === "users") render();
+  }
+}
+
 async function resolveAccessRequest(button) {
   const email = button.dataset.email;
   const decision = button.dataset.decision;
@@ -477,6 +500,9 @@ async function handleAuthenticatedUser(user) {
   if (currentUser?.uid !== user?.uid) {
     currentRole = "";
     activeView = "dashboard";
+    accessUsers = [];
+    accessUsersError = "";
+    accessUsersLoading = false;
   }
   currentUser = user;
   if (!user) {
@@ -661,11 +687,62 @@ function renderAccessRequestsPanel() {
   return `
     <section class="panel access-requests-panel">
       <div class="panel-heading">
-        <div><h2>Solicitudes de acceso</h2><p>Asigna a cada persona el perfil de cliente, técnico o administrador que corresponda.</p></div>
+        <div><h2>Solicitudes de acceso</h2><p>${currentRole === "superadmin" ? "Asigna a cada persona el perfil de cliente, técnico o administrador que corresponda." : "Asigna perfiles de cliente o técnico; solo el superadministrador puede asignar perfiles administrativos."}</p></div>
         <button class="text-button" data-action="refresh-access-requests" type="button">Actualizar</button>
       </div>
       <div class="access-request-body">${body}</div>
     </section>`;
+}
+
+function renderAccessUsers() {
+  const query = accessUsersQuery.trim().toLocaleLowerCase("es");
+  const users = accessUsers.filter((user) => {
+    const roleLabel = ROLE_LABELS[user.role] || user.role || "Sin acceso";
+    const matchesQuery = !query || [user.email, user.name, roleLabel, user.status]
+      .some((value) => String(value || "").toLocaleLowerCase("es").includes(query));
+    return matchesQuery && (!accessUsersStatusFilter || user.status === accessUsersStatusFilter);
+  });
+  const body = accessUsersLoading
+    ? '<tr><td class="table-empty" colspan="5" role="status">Cargando usuarios…</td></tr>'
+    : accessUsersError
+      ? `<tr><td class="table-empty access-request-error" colspan="5" role="alert">${escapeHtml(accessUsersError)}</td></tr>`
+      : users.length
+        ? users.map((user) => `<tr>
+            <td class="primary-cell">${escapeHtml(user.email)}</td>
+            <td>${escapeHtml(user.name || "—")}</td>
+            <td>${escapeHtml(ROLE_LABELS[user.role] || user.role || "Sin acceso")}</td>
+            <td><span class="status-badge" data-status="${escapeHtml(user.status)}">${escapeHtml(user.status)}</span></td>
+            <td>${escapeHtml(user.requestedAt ? dateLabel(String(user.requestedAt).slice(0, 10)) : "—")}</td>
+          </tr>`).join("")
+        : `<tr><td class="table-empty" colspan="5">${query || accessUsersStatusFilter ? "No hay usuarios que coincidan con el filtro." : "Aún no hay solicitudes ni usuarios autorizados."}</td></tr>`;
+  const approvedCount = accessUsers.filter((user) => user.status === "Aprobada").length;
+  const rejectedCount = accessUsers.filter((user) => user.status === "Rechazada").length;
+  const pendingCount = accessUsers.filter((user) => user.status === "Pendiente").length;
+
+  return `
+    <div class="page-heading">
+      <div><p class="eyebrow">SOLO SUPERADMINISTRADOR</p><h1>Usuarios y accesos</h1><p>Consulta quién solicitó acceso, el perfil asignado y si su cuenta está aprobada, pendiente o rechazada.</p></div>
+      <button class="button button-quiet" data-action="refresh-access-users" type="button">Actualizar lista</button>
+    </div>
+    <section class="stats-grid access-users-kpis" aria-label="Estados de acceso">
+      <article class="stat-card"><div class="stat-top"><span>Aprobados</span><span class="stat-icon">✓</span></div><strong class="stat-value">${approvedCount}</strong><span class="stat-hint">con acceso activo</span></article>
+      <article class="stat-card"><div class="stat-top"><span>Pendientes</span><span class="stat-icon">◷</span></div><strong class="stat-value">${pendingCount}</strong><span class="stat-hint">por revisar</span></article>
+      <article class="stat-card"><div class="stat-top"><span>Rechazados</span><span class="stat-icon">×</span></div><strong class="stat-value">${rejectedCount}</strong><span class="stat-hint">sin acceso activo</span></article>
+    </section>
+    <div class="table-toolbar access-users-toolbar">
+      <input class="search-input" id="access-user-search" type="search" placeholder="Buscar por correo, nombre o perfil..." aria-label="Buscar usuarios" value="${escapeHtml(accessUsersQuery)}">
+      <label class="client-filter"><span>Estado</span><select class="search-input" id="access-user-status-filter" aria-label="Filtrar usuarios por estado">
+        <option value="">Todos</option>
+        ${["Aprobada", "Pendiente", "Rechazada", "Sin acceso"].map((status) => `<option value="${status}" ${accessUsersStatusFilter === status ? "selected" : ""}>${status}</option>`).join("")}
+      </select></label>
+      <span class="record-count">${users.length} de ${accessUsers.length} usuarios</span>
+    </div>
+    <div class="table-wrap">
+      <table class="records-table access-users-table">
+        <thead><tr><th scope="col">Correo electrónico</th><th scope="col">Nombre</th><th scope="col">Perfil</th><th scope="col">Estado</th><th scope="col">Fecha de solicitud</th></tr></thead>
+        <tbody>${body}</tbody>
+      </table>
+    </div>`;
 }
 
 function renderDashboard() {
@@ -1723,6 +1800,7 @@ function canAccessView(view) {
 }
 
 function canWriteModule(module) {
+  if (!MODULES[module]) return false;
   if (!canAccessView(module)) return false;
   if (currentRole === "usuario") return module === "quotes";
   if (currentRole === "tecnico") return ["projects", "tasks", "equipment"].includes(module);
@@ -1740,13 +1818,15 @@ function render(query = "") {
   });
   content.innerHTML = activeView === "dashboard"
     ? renderDashboard()
+    : activeView === "users"
+      ? renderAccessUsers()
     : activeView === "calendar"
       ? renderCalendar()
     : activeView === "documents"
       ? renderDocuments()
       : renderModule(activeView, query);
   document.querySelector("#add-button").hidden =
-    ["dashboard", "documents", "calendar"].includes(activeView) || !canWriteModule(activeView);
+    ["dashboard", "users", "documents", "calendar"].includes(activeView) || !canWriteModule(activeView);
   sidebar.classList.remove("is-open");
   document.querySelector("#menu-button").setAttribute("aria-expanded", "false");
 }
@@ -1936,6 +2016,7 @@ document.querySelectorAll(".nav-item").forEach((button) => button.addEventListen
   if (!canAccessView(button.dataset.view)) return;
   activeView = button.dataset.view;
   render();
+  if (activeView === "users") void loadAccessUsers();
   if (activeView === "products") void loadLocalProductCatalog();
   if (activeView === "calendar") void loadCalendarEvents();
   content.focus();
@@ -1951,12 +2032,14 @@ content.addEventListener("click", (event) => {
     }
     activeView = target.dataset.view;
     render();
+    if (activeView === "users") void loadAccessUsers();
     if (activeView === "products") void loadLocalProductCatalog();
     if (activeView === "calendar") void loadCalendarEvents();
     return;
   }
   if (target.dataset.action === "new") openModal();
   if (target.dataset.action === "refresh-access-requests") void loadAccessRequests();
+  if (target.dataset.action === "refresh-access-users") void loadAccessUsers();
   if (target.dataset.action === "resolve-access-request") void resolveAccessRequest(target);
   if (target.dataset.action === "new-calendar-event") openCalendarEventDialog();
   if (target.dataset.action === "add-calendar-event") openCalendarEventDialog(null, target.dataset.date);
@@ -2031,6 +2114,13 @@ content.addEventListener("input", (event) => {
     const search = document.querySelector("#record-search");
     search.focus();
     search.setSelectionRange(cursor, cursor);
+  } else if (event.target.id === "access-user-search") {
+    accessUsersQuery = event.target.value;
+    const cursor = event.target.selectionStart;
+    render();
+    const search = document.querySelector("#access-user-search");
+    search?.focus();
+    search?.setSelectionRange(cursor, cursor);
   } else if (event.target.id === "product-review-search") {
     productReviewQuery = event.target.value;
     const cursor = event.target.selectionStart;
@@ -2069,7 +2159,10 @@ content.addEventListener("input", (event) => {
 });
 
 content.addEventListener("change", (event) => {
-  if (event.target.id === "client-status-filter") {
+  if (event.target.id === "access-user-status-filter") {
+    accessUsersStatusFilter = event.target.value;
+    render();
+  } else if (event.target.id === "client-status-filter") {
     clientStatusFilter = event.target.value;
     render(document.querySelector("#record-search")?.value || "");
   } else if (event.target.id === "client-business-type-filter") {

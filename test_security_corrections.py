@@ -61,6 +61,18 @@ class SecurityCorrectionsTests(unittest.TestCase):
         self.assertIn("document.querySelector(\"#import-button\").hidden = !isAdmin;", app)
         self.assertIn("document.querySelector(\"#export-button\").hidden = !isAdmin;", app)
 
+    def test_user_directory_is_superadmin_only_and_includes_request_statuses(self):
+        code = (ROOT / "google-apps-script" / "Code.gs").read_text(encoding="utf-8")
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        index = (ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertIn('if (action === "listAccessUsers")', code)
+        self.assertIn("return listAlmaAccessUsers_();", code)
+        self.assertIn("function listAlmaAccessUsers_()", code)
+        self.assertIn("requireAlmaSuperadmin_(identity);", code)
+        self.assertIn('superadmin: ["dashboard", "users"', app)
+        self.assertIn('data-view="users"', index)
+        self.assertIn('["Aprobada", "Pendiente", "Rechazada", "Sin acceso"]', app)
+
 
 if __name__ == "__main__":
     unittest.main()
