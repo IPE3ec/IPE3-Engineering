@@ -1,0 +1,31 @@
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parent
+
+
+class SecurityCorrectionsTests(unittest.TestCase):
+    def test_quote_input_is_sanitized_and_attachment_limits_exist(self):
+        code = (ROOT / "google-apps-script" / "Code.gs").read_text(encoding="utf-8")
+        self.assertIn('safeSheetText_(data.nombre, 180)', code)
+        self.assertIn("attachments.length > 5", code)
+        self.assertIn("15 * 1024 * 1024", code)
+        self.assertIn("quantity < 1 || quantity > 100000", code)
+
+    def test_approved_users_and_admins_use_separate_lists(self):
+        code = (ROOT / "google-apps-script" / "Code.gs").read_text(encoding="utf-8")
+        self.assertIn("ALMA_APPROVED_EMAILS", code)
+        self.assertIn("ALMA_ADMIN_EMAILS", code)
+        self.assertIn("requireAlmaManagementAccess_", code)
+        self.assertIn("requireAlmaManagementAdmin_", code)
+        self.assertNotIn("properties.setProperty(\"ALMA_ADMIN_EMAILS\", approved", code)
+
+    def test_ci_runs_both_python_suites(self):
+        workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+        self.assertIn("python3 -m unittest -v", workflow)
+        self.assertIn("cd whatsapp-cloud-api", workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()

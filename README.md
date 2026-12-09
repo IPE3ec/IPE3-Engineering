@@ -6,7 +6,7 @@ Panel operativo progresivo (PWA) para Windows y Android. Incluye resumen, client
 
 La interfaz ya está preparada para iniciar sesión con Firebase y leer/escribir datos compartidos en Google Sheets mediante el Google Apps Script existente. **La conexión aún requiere configuración y publicación manual**: no se inventan credenciales ni se afirma que el backend esté desplegado. Hasta completar esos pasos, el acceso queda bloqueado.
 
-El backend usa el correo verificado de Firebase y una lista de administradores configurada en Apps Script. Las solicitudes pendientes guardan en `ALMA_Solicitudes` el correo verificado, nombre, fechas y decisión; nunca se guardan contraseñas. Aprobar desde el panel de ALMA concede acceso completo y añade ese correo a `ALMA_ADMIN_EMAILS`. Clientes, proyectos, actividades, gastos y equipos se guardan en hojas `ALMA_*`; las cotizaciones leen y actualizan la hoja existente `Cotizaciones`. El campo de valor estimado se agrega al final de esa hoja, sin mover sus columnas actuales. Las acciones de gestión se registran en `ALMA_Auditoria`.
+El backend usa el correo verificado de Firebase y una lista de administradores configurada en Apps Script. Las solicitudes pendientes guardan en `ALMA_Solicitudes` el correo verificado, nombre, fechas y decisión; nunca se guardan contraseñas. Aprobar desde el panel de ALMA concede acceso completo y añade ese correo a `ALMA_APPROVED_EMAILS`, sin convertirlo automáticamente en administrador. Clientes, proyectos, actividades, gastos y equipos se guardan en hojas `ALMA_*`; las cotizaciones leen y actualizan la hoja existente `Cotizaciones`. El campo de valor estimado se agrega al final de esa hoja, sin mover sus columnas actuales. Las acciones de gestión se registran en `ALMA_Auditoria`.
 
 ## Configurar Firebase y Apps Script
 
@@ -16,6 +16,7 @@ El backend usa el correo verificado de Firebase y una lista de administradores c
 4. En **Configuración del proyecto → Propiedades del script**, define:
    - `FIREBASE_WEB_API_KEY`: la clave web del proyecto Firebase, necesaria para verificar el token.
    - `ALMA_ADMIN_EMAILS`: correos autorizados separados por comas. Si no está definida, el backend usa `REWARD_ADMIN_EMAILS`.
+   - `ALMA_APPROVED_EMAILS`: se administra automáticamente al aprobar solicitudes. Contiene usuarios con acceso a ALMA, pero sin privilegios administrativos.
    - `ALMA_GOOGLE_CALENDAR_ID`: ID del calendario compartido de IPE3. Comparte ese calendario con la cuenta propietaria de Apps Script con permiso para editar eventos.
    - `ALMA_CALENDAR_TIME_ZONE`: opcional; usa `America/Guayaquil` si no se define.
    - `SPREADSHEET_ID`: conserva el valor existente si ya está configurado. Si falta, el código existente del cotizador puede crear y registrar la hoja.

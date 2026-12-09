@@ -80,25 +80,44 @@ function saveQuoteRequest_(data) {
   for (const field of required) {
     if (!data[field]) throw new Error("Faltan datos obligatorios.");
   }
+  for (const field of ["nombre", "telefono", "email", "institucion", "servicio", "categoria", "modelo", "ciudad", "urgencia", "descripcion"]) {
+    if (data[field] !== undefined && typeof data[field] !== "string") {
+      throw new Error("Los datos de la cotización no tienen un formato válido.");
+    }
+  }
+  if (String(data.email || "").length > 254 ||
+      !/^.{1,254}$/.test(String(data.email || "").trim() || "x")) {
+    throw new Error("El correo no tiene un formato válido.");
+  }
+  if (data.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(data.email).trim())) {
+    throw new Error("El correo no tiene un formato válido.");
+  }
+  const quantity = Number(data.cantidad);
+  if (!Number.isFinite(quantity) || quantity < 1 || quantity > 100000) {
+    throw new Error("La cantidad debe estar entre 1 y 100000.");
+  }
+  if (String(data.descripcion).length > 4000) {
+    throw new Error("La descripción no puede exceder 4000 caracteres.");
+  }
 
   const quoteId = "COT-" + Utilities.formatDate(new Date(), "America/Guayaquil", "yyyyMMdd-HHmmss") +
     "-" + Math.floor(Math.random() * 900 + 100);
-  const files = saveAttachments_(quoteId, data.attachments || []);
+  const files = saveAttachments_(quoteId, Array.isArray(data.attachments) ? data.attachments : []);
   const sheet = getQuoteSheet_();
   sheet.appendRow([
     quoteId,
     new Date(),
-    data.nombre,
-    data.telefono,
-    data.email || "",
-    data.institucion || "",
-    data.servicio,
-    data.categoria,
-    data.modelo || "",
-    Number(data.cantidad) || 1,
-    data.ciudad || "",
-    data.urgencia || "Normal",
-    data.descripcion,
+    safeSheetText_(data.nombre, 180),
+    safeSheetText_(data.telefono, 60),
+    safeSheetText_(data.email || "", 254),
+    safeSheetText_(data.institucion || "", 180),
+    safeSheetText_(data.servicio, 120),
+    safeSheetText_(data.categoria, 120),
+    safeSheetText_(data.modelo || "", 120),
+    quantity,
+    safeSheetText_(data.ciudad || "", 120),
+    safeSheetText_(data.urgencia || "Normal", 40),
+    safeSheetText_(data.descripcion, 4000),
     "Nueva",
     files.map((file) => file.url).join("\n"),
     files.map((file) => file.name).join(", "),
@@ -956,17 +975,32 @@ function getRootFolder_() {
 
 function saveAttachments_(quoteId, attachments) {
   if (!attachments.length) return [];
+  if (attachments.length > 5) throw new Error("Puedes adjuntar hasta 5 archivos.");
   const root = getRootFolder_();
   const quoteFolder = root.createFolder(quoteId);
   const saved = [];
+  const allowedTypes = {
+    "application/pdf": true,
+    "image/jpeg": true,
+    "image/png": true,
+    "image/webp": true,
+    "application/vnd.ms-excel": true,
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": true,
+    "application/msword": true,
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": true,
+  };
+  let totalBytes = 0;
 
   for (const attachment of attachments.slice(0, 5)) {
-    if (!attachment.base64) continue;
-    const blob = Utilities.newBlob(
-      Utilities.base64Decode(attachment.base64),
-      attachment.type || "application/octet-stream",
-      sanitizeFileName_(attachment.name || "adjunto")
-    );
+    if (!attachment || typeof attachment.base64 !== "string") continue;
+    const type = String(attachment.type || "").toLowerCase();
+    if (!allowedTypes[type]) throw new Error("Tipo de archivo no permitido.");
+    const bytes = Utilities.base64Decode(attachment.base64);
+    totalBytes += bytes.length;
+    if (totalBytes > 15 * 1024 * 1024) {
+      throw new Error("Los adjuntos no pueden superar 15 MB.");
+    }
+    const blob = Utilities.newBlob(bytes, type, sanitizeFileName_(attachment.name || "adjunto"));
     const file = quoteFolder.createFile(blob);
     saved.push({
       name: file.getName(),
@@ -1084,7 +1118,7 @@ function handleAlmaManagementRequest_(data) {
   if (action === "accessStatus" || action === "requestAccess") {
     return handleAlmaAccessRequest_(identity, action);
   }
-  requireAlmaManagementAdmin_(identity);
+  requireAlmaManagementAccess_(identity);
 
   if (action === "bootstrap") {
     return { success: true, records: getAlmaManagementRecords_() };
@@ -1093,9 +1127,11 @@ function handleAlmaManagementRequest_(data) {
     return handleAlmaCalendarRequest_(action, data, identity);
   }
   if (action === "listAccessRequests") {
+    requireAlmaManagementAdmin_(identity);
     return listAlmaAccessRequests_();
   }
   if (action === "resolveAccessRequest") {
+    requireAlmaManagementAdmin_(identity);
     return resolveAlmaAccessRequest_(identity, data);
   }
 
@@ -1154,6 +1190,11 @@ function requireAlmaManagementAdmin_(identity) {
   }
 }
 
+function requireAlmaManagementAccess_(identity) {
+  if (isAlmaManagementAdmin_(identity) || isAlmaManagementApproved_(identity)) return;
+  throw new Error("Esta cuenta no tiene acceso aprobado a ALMA AI.");
+}
+
 function getAlmaManagementAdminEmails_() {
   const properties = PropertiesService.getScriptProperties();
   const configured = properties.getProperty("ALMA_ADMIN_EMAILS") ||
@@ -1167,6 +1208,34 @@ function isAlmaManagementAdmin_(identity) {
   return getAlmaManagementAdminEmails_().indexOf(identity.email) >= 0;
 }
 
+function getAlmaManagementApprovedEmails_() {
+  const configured = PropertiesService.getScriptProperties().getProperty("ALMA_APPROVED_EMAILS");
+  return configured ? configured.split(",")
+    .map(function (email) { return email.trim().toLowerCase(); })
+    .filter(Boolean) : [];
+}
+
+function isAlmaManagementApproved_(identity) {
+  return getAlmaManagementApprovedEmails_().indexOf(identity.email) >= 0;
+}
+
+function ensureAlmaManagementApprovedEmail_(email) {
+  const properties = PropertiesService.getScriptProperties();
+  const approved = getAlmaManagementApprovedEmails_();
+  if (approved.indexOf(email) < 0) {
+    properties.setProperty("ALMA_APPROVED_EMAILS", approved.concat([email]).join(","));
+  }
+}
+
+function removeAlmaManagementApprovedEmail_(email) {
+  const properties = PropertiesService.getScriptProperties();
+  const approved = getAlmaManagementApprovedEmails_().filter(function (item) {
+    return item !== email;
+  });
+  if (approved.length) properties.setProperty("ALMA_APPROVED_EMAILS", approved.join(","));
+  else properties.deleteProperty("ALMA_APPROVED_EMAILS");
+}
+
 function handleAlmaAccessRequest_(identity, action) {
   if (!getAlmaManagementAdminEmails_().length) {
     throw new Error("Configura ALMA_ADMIN_EMAILS en Apps Script para habilitar las solicitudes de acceso.");
@@ -1176,8 +1245,11 @@ function handleAlmaAccessRequest_(identity, action) {
   if (action === "accessStatus") {
     const sheet = getAlmaAccessRequestsSheet_(false);
     const request = sheet ? findAlmaAccessRequest_(sheet, identity.email) : null;
-    const status = !request || request.status === "Aprobada"
+    if (request && request.status === "Aprobada") ensureAlmaManagementApprovedEmail_(identity.email);
+    if (request && request.status === "Rechazada") removeAlmaManagementApprovedEmail_(identity.email);
+    const status = !request
       ? "notRequested"
+      : request.status === "Aprobada" ? "approved"
       : request.status === "Pendiente" ? "pending" : "rejected";
     return { success: true, status: status, requestedAt: request ? request.requestedAt : "" };
   }
@@ -1187,6 +1259,13 @@ function handleAlmaAccessRequest_(identity, action) {
   try {
     const sheet = getAlmaAccessRequestsSheet_(true);
     const current = findAlmaAccessRequest_(sheet, identity.email);
+    if (current && current.status === "Aprobada") {
+      ensureAlmaManagementApprovedEmail_(identity.email);
+      return { success: true, status: "approved", requestedAt: current.requestedAt };
+    }
+    if (current && current.status === "Rechazada") {
+      removeAlmaManagementApprovedEmail_(identity.email);
+    }
     if (current && current.status === "Pendiente") {
       sheet.getRange(current.rowNumber, 2).setValue(safeSheetText_(identity.name, 180));
       return { success: true, status: "pending", requestedAt: current.requestedAt };
@@ -1289,11 +1368,9 @@ function resolveAlmaAccessRequest_(identity, data) {
     }
 
     if (decision === "approve") {
-      const properties = PropertiesService.getScriptProperties();
-      const admins = getAlmaManagementAdminEmails_();
-      if (admins.indexOf(email) < 0) {
-        properties.setProperty("ALMA_ADMIN_EMAILS", admins.concat([email]).join(","));
-      }
+      ensureAlmaManagementApprovedEmail_(email);
+    } else {
+      removeAlmaManagementApprovedEmail_(email);
     }
 
     const now = new Date().toISOString();
