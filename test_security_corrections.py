@@ -104,6 +104,31 @@ class SecurityCorrectionsTests(unittest.TestCase):
             ratio = 1.05 / (luminance(color) + 0.05)
             self.assertGreaterEqual(ratio, 4.5, f"White button text on {color} must meet WCAG AA contrast.")
 
+    def test_client_rewards_panel_overrides_dark_theme_text_for_light_background(self):
+        styles = (ROOT / "styles.css").read_text(encoding="utf-8")
+        for rule in (
+            'body[data-role-theme="client"] .client-rewards-panel {',
+            'body[data-role-theme="client"] .client-rewards-message.is-error { color: #9c2c2c; }',
+            'body[data-role-theme="client"] .client-rewards-refresh { color: #245f8e; }',
+            'body[data-role-theme="client"] .client-rewards-history li small { color: #465466; }',
+        ):
+            self.assertIn(rule, styles)
+
+    def test_login_text_colors_remain_light_if_client_theme_is_still_applied(self):
+        styles = (ROOT / "styles.css").read_text(encoding="utf-8")
+        gate = styles.split(".auth-gate {", 1)[1].split("}", 1)[0]
+        self.assertIn("--text: #e7eef0", gate)
+        self.assertIn("--muted: #aabcc1", gate)
+        self.assertIn("--cyan: #78bdd0", gate)
+        self.assertIn("color-scheme: dark", gate)
+
+    def test_notification_count_updates_pwa_icon_badge_when_supported(self):
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        self.assertIn("function syncNotificationAppBadge()", app)
+        self.assertIn("navigator.setAppBadge(count)", app)
+        self.assertIn("navigator.clearAppBadge()", app)
+        self.assertIn("syncNotificationAppBadge();", app)
+
     def test_access_decisions_send_email_and_report_delivery_failures(self):
         app = (ROOT / "app.js").read_text(encoding="utf-8")
         for path in (

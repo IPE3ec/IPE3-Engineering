@@ -655,6 +655,7 @@ async function requestClientRewardRedemption() {
 }
 
 function renderNotificationCenter() {
+  syncNotificationAppBadge();
   const badge = document.querySelector("#notification-count");
   const trigger = document.querySelector("#notification-button");
   const pendingCount = document.querySelector("#notification-pending-count");
@@ -701,6 +702,23 @@ function renderNotificationCenter() {
     }).join("")
     : `<div class="notification-empty">${notificationError ? "No se pudieron mostrar las notificaciones." : "No tienes notificaciones todavía."}</div>`;
   list.innerHTML = `${errorHtml}${rowsHtml}`;
+}
+
+function syncNotificationAppBadge() {
+  if (typeof navigator.setAppBadge !== "function") return;
+  const count = Math.max(0, Math.floor(notificationUnreadCount));
+  try {
+    const update = count > 0
+      ? navigator.setAppBadge(count)
+      : typeof navigator.clearAppBadge === "function"
+        ? navigator.clearAppBadge()
+        : navigator.setAppBadge(0);
+    Promise.resolve(update).catch((error) => {
+      console.error("ALMA AI: no se pudo actualizar el distintivo de notificaciones de la PWA.", error);
+    });
+  } catch (error) {
+    console.error("ALMA AI: no se pudo actualizar el distintivo de notificaciones de la PWA.", error);
+  }
 }
 
 function renderPushNotificationControls() {

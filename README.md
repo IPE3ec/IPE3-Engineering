@@ -58,6 +58,8 @@ ALMA AI es una PWA: no hace falta crear ni instalar un APK separado. En Android,
 
 El modo sin conexión conserva la interfaz, pero iniciar sesión, sincronizar con Google Sheets y usar Google Calendar requiere conexión a internet.
 
+En navegadores y dispositivos compatibles, los avisos sin leer también se reflejan como distintivo numérico en el icono de la PWA. La disponibilidad y presentación dependen del sistema operativo y del lanzador; el contador dentro de la campana sigue disponible en la aplicación.
+
 El enlace anterior `login.html` redirige a la entrada actual (`index.html`).
 
 ## Ejecutar en la computadora
