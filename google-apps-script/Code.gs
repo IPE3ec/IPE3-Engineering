@@ -1,5 +1,5 @@
 const QUOTE_SPREADSHEET_NAME = "IPE3 - Cotizaciones";
-const DRIVE_FOLDER_NAME = "IPE3_Cotizaciones";
+const QUOTE_DRIVE_FOLDER_NAME = "IPE3_Cotizaciones";
 const REWARDS_MEMBERS_SHEET = "Miembros";
 const REWARDS_LEDGER_SHEET = "Movimientos";
 const REWARDS_REDEMPTION_COST = 50;
@@ -979,8 +979,8 @@ function getRootFolder_() {
   const folderId = properties.getProperty("DRIVE_FOLDER_ID");
   if (folderId) return DriveApp.getFolderById(folderId);
 
-  const folders = DriveApp.getFoldersByName(DRIVE_FOLDER_NAME);
-  const folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(DRIVE_FOLDER_NAME);
+  const folders = DriveApp.getFoldersByName(QUOTE_DRIVE_FOLDER_NAME);
+  const folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(QUOTE_DRIVE_FOLDER_NAME);
   properties.setProperty("DRIVE_FOLDER_ID", folder.getId());
   return folder;
 }

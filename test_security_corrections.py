@@ -6,11 +6,14 @@ ROOT = Path(__file__).resolve().parent
 
 
 class SecurityCorrectionsTests(unittest.TestCase):
-    def test_quote_spreadsheet_name_avoids_apps_script_global_collisions(self):
+    def test_quote_global_names_avoid_apps_script_calendar_collisions(self):
         code = (ROOT / "google-apps-script" / "Code.gs").read_text(encoding="utf-8")
         self.assertNotIn("const SPREADSHEET_NAME", code)
         self.assertIn('const QUOTE_SPREADSHEET_NAME = "IPE3 - Cotizaciones";', code)
         self.assertIn("DriveApp.getFilesByName(QUOTE_SPREADSHEET_NAME)", code)
+        self.assertNotIn("const DRIVE_FOLDER_NAME", code)
+        self.assertIn('const QUOTE_DRIVE_FOLDER_NAME = "IPE3_Cotizaciones";', code)
+        self.assertIn("DriveApp.getFoldersByName(QUOTE_DRIVE_FOLDER_NAME)", code)
 
     def test_quote_input_is_sanitized_and_attachment_limits_exist(self):
         code = (ROOT / "google-apps-script" / "Code.gs").read_text(encoding="utf-8")
