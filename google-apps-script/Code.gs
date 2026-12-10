@@ -1446,6 +1446,7 @@ function handleAlmaManagementRequest_(data) {
   }
   requireAlmaManagementAccess_(identity);
 
+  if (action === "quoteSettings") return getAlmaQuoteSettings_(identity);
   if (action === "bootstrap") {
     const role = getAlmaManagementRole_(identity);
     return { success: true, role: role, records: getAlmaRoleScopedRecords_(role, identity) };
@@ -1643,6 +1644,24 @@ function getAlmaManagementSuperadmins_() {
 function getAlmaManagementTechnicians_() {
   const configured = PropertiesService.getScriptProperties().getProperty("ALMA_TECHNICIAN_EMAILS");
   return configured ? configured.split(",").map(function (email) { return email.trim().toLowerCase(); }).filter(Boolean) : [];
+}
+
+function getAlmaQuoteSettings_(identity) {
+  requireAlmaManagementAdmin_(identity);
+  const properties = PropertiesService.getScriptProperties();
+  const readSetting = function (key, maxLength) {
+    return String(properties.getProperty(key) || "").trim().slice(0, maxLength);
+  };
+  return {
+    success: true,
+    quoteSettings: {
+      bankName: readSetting("ALMA_QUOTE_BANK_NAME", 100),
+      bankType: readSetting("ALMA_QUOTE_BANK_TYPE", 100),
+      bankAccount: readSetting("ALMA_QUOTE_BANK_ACCOUNT", 80),
+      bankHolder: readSetting("ALMA_QUOTE_BANK_HOLDER", 180),
+      paymentNote: readSetting("ALMA_QUOTE_PAYMENT_NOTE", 250),
+    },
+  };
 }
 
 function getAlmaManagementRole_(identity) {

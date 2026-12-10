@@ -181,7 +181,29 @@ const QUOTE_EXCEL_URL = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.f
 const QUOTE_EXCEL_INTEGRITY = "sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT";
 const QUOTE_MAX_EXCEL_BYTES = 10 * 1024 * 1024;
 const QUOTE_MAX_ITEMS = 150;
-const QUOTE_BUILDER_VERSION = "1.0.0";
+const QUOTE_BUILDER_VERSION = "1.1.0";
+const QUOTE_SLOGANS = [
+  "Ingeniería que conecta confianza, tecnología y futuro.",
+  "Cuidamos la tecnología que cuida a las personas.",
+  "Precisión técnica, confianza para tu operación.",
+  "Soluciones inteligentes para un mundo conectado.",
+  "Innovación que hace funcionar lo esencial.",
+  "Tecnología confiable, resultados que perduran.",
+  "Ingeniería al servicio de tu tranquilidad.",
+  "Conectamos ideas con soluciones seguras.",
+  "Mantenimiento experto para equipos que importan.",
+  "Automatización pensada para las personas.",
+  "Protegemos tus espacios con tecnología inteligente.",
+  "Energía, seguridad e innovación en buenas manos.",
+  "Tu operación, siempre en buenas manos.",
+  "Ciencia y experiencia para cuidar cada detalle.",
+  "Excelencia técnica en cada proyecto.",
+  "Tecnología que acompaña tu crecimiento.",
+  "Soluciones precisas para desafíos reales.",
+  "Confiabilidad que impulsa cada conexión.",
+  "Ingeniería responsable, servicio cercano.",
+  "Un mejor futuro empieza con tecnología confiable.",
+];
 const QUOTE_META_ALIASES = {
   clientAttention: ["atencion", "cliente", "nombre del cliente", "razon social", "institucion"],
   clientRuc: ["ruc", "identificacion tributaria"],
@@ -200,6 +222,8 @@ const QUOTE_META_ALIASES = {
   taxRate: ["iva", "iva porcentaje", "impuestos"],
   advancePercent: ["anticipo", "porcentaje de anticipo"],
 };
+const REWARDS_REDEMPTION_COST = 50;
+const REWARDS_REDEMPTION_DESCRIPTION = "Mantenimiento preventivo básico de 1 equipo en Quito, mano de obra incluida; repuestos y traslados fuera de Quito no incluidos.";
 const content = document.querySelector("#content");
 const modalOverlay = document.querySelector("#modal-overlay");
 const recordForm = document.querySelector("#record-form");
@@ -211,6 +235,19 @@ let activeView = "dashboard";
 let currentRole = "";
 let quoteDraft = null;
 let quoteExcelLibraryPromise = null;
+let quoteSloganIndex = -1;
+let quoteBankSettings = null;
+let quoteSettingsLoading = false;
+let quoteSettingsLoaded = false;
+let quoteSettingsError = "";
+let quoteSettingsRequestUid = "";
+let quoteSettingsRequestSequence = 0;
+let clientRewards = null;
+let clientRewardsLoading = false;
+let clientRewardsError = "";
+let rewardsConsentSubmitting = false;
+let rewardsRedemptionSubmitting = false;
+let rewardsRequestSequence = 0;
 let editingRecordId = null;
 let toastTimer;
 let data = EMPTY_DATA();
@@ -408,6 +445,141 @@ async function managementRequest(action, values = {}) {
     throw new Error(message);
   }
   return result;
+}
+
+async function rewardsRequest(action, values = {}) {
+  if (!currentUser) throw new Error("Inicia sesión para consultar tus puntos.");
+  const config = window.ALMA_CONFIG || {};
+  const response = await fetch(config.apiUrl, {
+    method: "POST",
+    mode: "cors",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({
+      type: "rewards",
+      action,
+      idToken: await currentUser.getIdToken(),
+      ...values,
+    }),
+  });
+  let result;
+  try {
+    result = await response.json();
+  } catch (error) {
+    throw new Error("Apps Script no devolvió JSON al consultar el programa de puntos.");
+  }
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || `Apps Script respondió ${response.status} al consultar los puntos.`);
+  }
+  return result;
+}
+
+function applyQuoteBankSettingsToDraft(settings) {
+  if (!quoteDraft || !settings) return;
+  ["bankName", "bankType", "bankAccount", "bankHolder", "paymentNote"].forEach((field) => {
+    if (!String(quoteDraft[field] || "").trim() && settings[field]) quoteDraft[field] = String(settings[field]);
+  });
+}
+
+async function loadQuoteBankSettings() {
+  if (!["admin", "superadmin"].includes(currentRole) || !currentUser) return;
+  const userUid = currentUser.uid;
+  if (quoteSettingsLoaded && quoteSettingsRequestUid === userUid) {
+    applyQuoteBankSettingsToDraft(quoteBankSettings);
+    return;
+  }
+  if (quoteSettingsLoading) return;
+  const requestSequence = ++quoteSettingsRequestSequence;
+  quoteSettingsLoading = true;
+  quoteSettingsError = "";
+  if (activeView === "quote-builder") render();
+
+  try {
+    const result = await managementRequest("quoteSettings");
+    if (requestSequence !== quoteSettingsRequestSequence || currentUser?.uid !== userUid) return;
+    if (!result.quoteSettings || typeof result.quoteSettings !== "object") {
+      throw new Error("Apps Script devolvió una configuración bancaria inválida.");
+    }
+    quoteBankSettings = result.quoteSettings;
+    quoteSettingsRequestUid = userUid;
+    quoteSettingsLoaded = true;
+    applyQuoteBankSettingsToDraft(quoteBankSettings);
+  } catch (error) {
+    if (requestSequence === quoteSettingsRequestSequence && currentUser?.uid === userUid) {
+      quoteSettingsError = error.message;
+    }
+  } finally {
+    if (requestSequence === quoteSettingsRequestSequence) {
+      quoteSettingsLoading = false;
+      if (activeView === "quote-builder") render();
+    }
+  }
+}
+
+function openQuoteLocationSearch() {
+  const location = String(quoteDraft?.clientLocation || "").trim();
+  const query = location || quoteDraft?.clientAttention || "IPE3 Ecuador";
+  window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`, "_blank", "noopener,noreferrer");
+}
+
+async function loadClientRewards() {
+  if (currentRole !== "usuario" || !currentUser) return;
+  const userUid = currentUser.uid;
+  const requestSequence = ++rewardsRequestSequence;
+  clientRewardsLoading = true;
+  clientRewardsError = "";
+  render();
+  try {
+    const result = await rewardsRequest("dashboard");
+    if (requestSequence !== rewardsRequestSequence || currentUser?.uid !== userUid || currentRole !== "usuario") return;
+    clientRewards = result;
+  } catch (error) {
+    if (requestSequence === rewardsRequestSequence && currentUser?.uid === userUid) {
+      clientRewardsError = error.message;
+    }
+  } finally {
+    if (requestSequence === rewardsRequestSequence && currentUser?.uid === userUid) {
+      clientRewardsLoading = false;
+      render();
+    }
+  }
+}
+
+async function acceptClientRewardsTerms() {
+  if (currentRole !== "usuario" || rewardsConsentSubmitting) return;
+  if (!content.querySelector("#rewards-consent-checkbox")?.checked) {
+    notify("Marca la casilla de consentimiento para continuar.", true);
+    return;
+  }
+  rewardsConsentSubmitting = true;
+  render();
+  try {
+    await rewardsRequest("acceptTerms", { accepted: true });
+    notify("Consentimiento registrado. Ya puedes consultar tus puntos.");
+    await loadClientRewards();
+  } catch (error) {
+    clientRewardsError = error.message;
+    notify(`No se pudo activar el programa de puntos: ${error.message}`, true);
+  } finally {
+    rewardsConsentSubmitting = false;
+    render();
+  }
+}
+
+async function requestClientRewardRedemption() {
+  if (currentRole !== "usuario" || rewardsRedemptionSubmitting) return;
+  if (!window.confirm(`¿Solicitas canjear ${REWARDS_REDEMPTION_COST} puntos por ${REWARDS_REDEMPTION_DESCRIPTION}? IPE3 confirmará la disponibilidad.`)) return;
+  rewardsRedemptionSubmitting = true;
+  render();
+  try {
+    const result = await rewardsRequest("requestRedemption");
+    notify(result.message || "Solicitud de canje enviada.");
+    await loadClientRewards();
+  } catch (error) {
+    notify(`No se pudo solicitar el canje: ${error.message}`, true);
+  } finally {
+    rewardsRedemptionSubmitting = false;
+    render();
+  }
 }
 
 function renderNotificationCenter() {
@@ -795,6 +967,18 @@ async function handleAuthenticatedUser(user) {
   if (currentUser?.uid !== user?.uid) {
     stopNotificationPolling();
     pushActivatedForCurrentPage = false;
+    quoteSettingsRequestSequence += 1;
+    quoteSettingsLoading = false;
+    quoteSettingsLoaded = false;
+    quoteSettingsError = "";
+    quoteSettingsRequestUid = "";
+    quoteBankSettings = null;
+    rewardsRequestSequence += 1;
+    clientRewards = null;
+    clientRewardsLoading = false;
+    clientRewardsError = "";
+    rewardsConsentSubmitting = false;
+    rewardsRedemptionSubmitting = false;
     currentRole = "";
     activeView = "dashboard";
     applyRoleTheme();
@@ -861,6 +1045,8 @@ async function handleAuthenticatedUser(user) {
     document.querySelector("#app-shell").hidden = false;
     document.querySelector("#auth-gate").hidden = true;
     render();
+    if (activeView === "quote-builder") void loadQuoteBankSettings();
+    if (currentRole === "usuario") void loadClientRewards();
     if (activeView === "users") void loadAccessUsers();
     if (activeView === "products") void loadLocalProductCatalog();
     if (activeView === "calendar") void loadCalendarEvents();
@@ -1192,6 +1378,74 @@ function renderDashboard() {
     ${["superadmin", "admin"].includes(currentRole) ? renderAccessRequestsPanel() : ""}`;
 }
 
+function renderClientRewardsPanel() {
+  if (clientRewardsLoading) {
+    return `<section class="panel client-rewards-panel" aria-live="polite">
+      <div class="client-rewards-heading"><div><p class="eyebrow">PROGRAMA IPE3</p><h2>Mis puntos</h2></div><span class="rewards-star" aria-hidden="true">✦</span></div>
+      <p class="client-rewards-message">Consultando tu saldo de recompensas…</p>
+    </section>`;
+  }
+  if (clientRewardsError) {
+    return `<section class="panel client-rewards-panel" aria-live="polite">
+      <div class="client-rewards-heading"><div><p class="eyebrow">PROGRAMA IPE3</p><h2>Mis puntos</h2></div><span class="rewards-star" aria-hidden="true">✦</span></div>
+      <p class="client-rewards-message is-error">${escapeHtml(clientRewardsError)}</p>
+      <button class="button button-quiet" type="button" data-action="refresh-client-rewards">Reintentar</button>
+    </section>`;
+  }
+  if (!clientRewards) {
+    return `<section class="panel client-rewards-panel">
+      <div class="client-rewards-heading"><div><p class="eyebrow">PROGRAMA IPE3</p><h2>Mis puntos</h2></div><span class="rewards-star" aria-hidden="true">✦</span></div>
+      <p class="client-rewards-message">Aún no se pudo consultar el saldo.</p>
+      <button class="button button-quiet" type="button" data-action="refresh-client-rewards">Consultar puntos</button>
+    </section>`;
+  }
+  if (clientRewards.consentRequired) {
+    return `<section class="panel client-rewards-panel rewards-consent-panel">
+      <div class="client-rewards-heading"><div><p class="eyebrow">PROGRAMA IPE3</p><h2>Activa tus puntos</h2></div><span class="rewards-star" aria-hidden="true">✦</span></div>
+      <p>Para consultar y acumular recompensas, IPE3 registrará tu correo, nombre, contratos o trabajos pagados y movimientos de puntos para administrar tu saldo y solicitudes de canje.</p>
+      <label class="rewards-consent-check"><input id="rewards-consent-checkbox" type="checkbox"> He leído y acepto este uso de datos para el programa de recompensas.</label>
+      <button class="button button-primary" type="button" data-action="accept-client-rewards-terms" ${rewardsConsentSubmitting ? "disabled" : ""}>${rewardsConsentSubmitting ? "Activando…" : "Aceptar y ver mis puntos"}</button>
+    </section>`;
+  }
+
+  const summary = clientRewards.rewards || {};
+  const availablePoints = Math.max(0, Number(summary.availablePoints) || 0);
+  const progress = Math.min(100, availablePoints / REWARDS_REDEMPTION_COST * 100);
+  const remainingPoints = Math.max(0, REWARDS_REDEMPTION_COST - availablePoints);
+  const history = Array.isArray(summary.history) ? summary.history.slice(0, 5) : [];
+  return `<section class="panel client-rewards-panel">
+    <div class="client-rewards-heading">
+      <div><p class="eyebrow">PROGRAMA IPE3</p><h2>Mis puntos</h2><p>Recompensas por tus trabajos pagados</p></div>
+      <span class="rewards-star" aria-hidden="true">✦</span>
+    </div>
+    <div class="client-rewards-balance">
+      <div><span>PUNTOS DISPONIBLES</span><strong>${escapeHtml(availablePoints)} <small>pts</small></strong></div>
+      <div class="client-rewards-earned"><span>Acumulados</span><strong>${escapeHtml(Number(summary.totalEarned) || 0)} pts</strong></div>
+    </div>
+    <div class="client-rewards-progress-label"><span>${availablePoints >= REWARDS_REDEMPTION_COST ? "Ya puedes solicitar tu recompensa" : `Te faltan ${remainingPoints} puntos para solicitarla`}</span><strong>${escapeHtml(Math.round(progress))}%</strong></div>
+    <div class="client-rewards-progress" role="progressbar" aria-label="Progreso para solicitar mantenimiento" aria-valuemin="0" aria-valuemax="${REWARDS_REDEMPTION_COST}" aria-valuenow="${escapeHtml(Math.min(availablePoints, REWARDS_REDEMPTION_COST))}">
+      <span style="width:${progress}%"></span>
+    </div>
+    <p class="client-rewards-rule">Ganas 1 punto por cada USD 10 pagados y confirmados por IPE3. Con ${REWARDS_REDEMPTION_COST} puntos puedes solicitar: ${escapeHtml(REWARDS_REDEMPTION_DESCRIPTION)}</p>
+    ${Number(summary.pendingPoints) > 0 ? `<p class="client-rewards-pending">${escapeHtml(summary.pendingPoints)} puntos están reservados en una solicitud pendiente.</p>` : ""}
+    <button class="button button-primary" type="button" data-action="request-client-reward-redemption" ${availablePoints < REWARDS_REDEMPTION_COST || rewardsRedemptionSubmitting ? "disabled" : ""}>${rewardsRedemptionSubmitting ? "Enviando solicitud…" : `Solicitar mantenimiento · ${REWARDS_REDEMPTION_COST} puntos`}</button>
+    <div class="client-rewards-history">
+      <h3>Movimientos recientes</h3>
+      ${history.length ? `<ul>${history.map((item) => {
+        const rejectedRedemption = item.type === "CANJE" && item.status === "RECHAZADO";
+        const title = item.type === "ACUMULACION" ? "Puntos acumulados" : rejectedRedemption ? "Canje rechazado" : item.type === "CANJE" ? "Solicitud de canje" : item.type || "Movimiento";
+        const status = item.status === "PENDIENTE" ? "Pendiente" : item.status === "APROBADO" ? "Confirmado" : item.status === "RECHAZADO" ? "Rechazado" : item.status;
+        const points = rejectedRedemption ? "0" : `${item.type === "CANJE" ? "−" : "+"}${escapeHtml(item.points || 0)}`;
+        return `<li>
+          <span><strong>${escapeHtml(title)}</strong><small>${escapeHtml(item.date || "")}${status ? ` · ${escapeHtml(status)}` : ""}${item.detail ? ` · ${escapeHtml(item.detail)}` : ""}</small></span>
+          <span class="rewards-history-points${item.type === "CANJE" && !rejectedRedemption ? " is-redemption" : ""}">${points}</span>
+        </li>`;
+      }).join("")}</ul>` : '<p class="client-rewards-message">Tus movimientos aparecerán aquí cuando se registren.</p>'}
+    </div>
+    <button class="text-button client-rewards-refresh" type="button" data-action="refresh-client-rewards">Actualizar saldo</button>
+  </section>`;
+}
+
 function renderClientDashboard() {
   const quotes = data.quotes;
   const pendingQuotes = quotes.filter((quote) => ["Nueva", "Contactada", "Enviada"].includes(quote.status));
@@ -1207,6 +1461,7 @@ function renderClientDashboard() {
       <article class="stat-card"><div class="stat-top"><span>En seguimiento</span><span class="stat-icon">◷</span></div><strong class="stat-value">${pendingQuotes.length}</strong><span class="stat-hint">recibidas o en revisión</span></article>
       <article class="stat-card"><div class="stat-top"><span>Aceptadas / completadas</span><span class="stat-icon">✓</span></div><strong class="stat-value">${completedQuotes.length}</strong><span class="stat-hint">solicitudes atendidas</span></article>
     </section>
+    ${renderClientRewardsPanel()}
     <section class="panel client-portal-panel">
       <div class="panel-heading"><div><h2>Mis cotizaciones</h2><p>El equipo de IPE3 actualizará aquí el estado de cada solicitud.</p></div><button class="text-button" data-view="quotes" type="button">Ver todas</button></div>
       <div class="activity-list">
@@ -1332,6 +1587,11 @@ function newQuoteItem() {
   return { id, quantity: "1", equipment: "", details: "", unitPrice: "" };
 }
 
+function nextQuoteSlogan() {
+  quoteSloganIndex = (quoteSloganIndex + 1) % QUOTE_SLOGANS.length;
+  return QUOTE_SLOGANS[quoteSloganIndex];
+}
+
 function createQuoteDraft() {
   const date = quoteLocalDate();
   const codeDate = date.replaceAll("-", "");
@@ -1347,15 +1607,15 @@ function createQuoteDraft() {
     preparedBy: "Equipo IPE3 Engineering",
     preparedTitle: "Equipo técnico",
     companyName: "IPE3 Engineering",
-    companyTagline: "Servicios Tecnológicos & Automatización",
+    companyTagline: nextQuoteSlogan(),
     service: "Mantenimiento Preventivo de Equipos Biomédicos",
     taxRate: "15",
     advancePercent: "75",
-    bankName: "",
-    bankType: "",
-    bankAccount: "",
-    bankHolder: "",
-    paymentNote: "",
+    bankName: quoteBankSettings?.bankName || "",
+    bankType: quoteBankSettings?.bankType || "",
+    bankAccount: quoteBankSettings?.bankAccount || "",
+    bankHolder: quoteBankSettings?.bankHolder || "",
+    paymentNote: quoteBankSettings?.paymentNote || "",
     terms: quoteDefaultTerms("75"),
     qrImageData: "",
     items: [newQuoteItem()],
@@ -1522,6 +1782,84 @@ function quoteTextareaField(field, label, attributes = "") {
   </div>`;
 }
 
+function quoteServiceField() {
+  const options = MODULES.quotes.fields.find((field) => field.key === "service")?.options || [];
+  return `<div class="form-field">
+    <label for="quote-service">Servicio cotizado</label>
+    <input class="field-control" id="quote-service" data-quote-field="service" type="text" list="quote-service-options" maxlength="180" required value="${escapeHtml(quoteDraft.service)}">
+    <small class="field-hint">Elige una sugerencia o escribe un servicio personalizado.</small>
+    <datalist id="quote-service-options">${options.map((option) => `<option value="${escapeHtml(option)}">`).join("")}</datalist>
+  </div>`;
+}
+
+function quoteClientField() {
+  const clients = [...new Set(data.clients.map((client) => String(client.name || "").trim()).filter(Boolean))];
+  return `<div class="form-field">
+    <label for="quote-clientAttention">Atención / cliente</label>
+    <input class="field-control" id="quote-clientAttention" data-quote-field="clientAttention" type="text" list="quote-client-options" maxlength="240" required value="${escapeHtml(quoteDraft.clientAttention)}">
+    <small class="field-hint">Selecciona un cliente habitual o escribe uno nuevo.</small>
+    <datalist id="quote-client-options">${clients.map((client) => `<option value="${escapeHtml(client)}">`).join("")}</datalist>
+  </div>`;
+}
+
+function quoteLocationField() {
+  return `<div class="form-field full-width">
+    <label for="quote-clientLocation">Ubicación</label>
+    <div class="quote-location-control">
+      <input class="field-control" id="quote-clientLocation" data-quote-field="clientLocation" type="text" maxlength="300" value="${escapeHtml(quoteDraft.clientLocation)}" placeholder="Dirección, sector o ciudad">
+      <button class="button button-quiet" type="button" data-action="search-quote-location">Buscar en Google Maps</button>
+    </div>
+    <small class="field-hint">Busca la dirección en Maps y copia aquí el resultado más preciso.</small>
+  </div>`;
+}
+
+function quoteItemOptions() {
+  const services = MODULES.quotes.fields.find((field) => field.key === "service")?.options || [];
+  const products = data.products.filter((product) => String(product.name || "").trim());
+  const serviceOptions = services.map((service) => `<option value="${escapeHtml(service)}" label="Servicio">`).join("");
+  const productOptions = products.map((product) => {
+    const detail = [product.code, product.category].filter(Boolean).join(" · ");
+    const price = quoteProductPriceWithTax(product);
+    const label = [detail, price > 0 ? `${currency(price)} IVA incluido` : ""].filter(Boolean).join(" · ");
+    return `<option value="${escapeHtml(product.name)}" label="${escapeHtml(label || "Producto")}">`;
+  }).join("");
+  return `<datalist id="quote-item-options">${serviceOptions}${productOptions}</datalist>`;
+}
+
+function quoteProductPriceWithTax(product) {
+  const salePrice = Number(product.salePrice) || Math.round((Number(product.distributorPrice) || 0) * 1.3 * 100) / 100;
+  const taxRate = Math.max(0, parseQuoteNumber(quoteDraft.taxRate) || 0);
+  return Math.round(salePrice * (1 + taxRate / 100) * 100) / 100;
+}
+
+function matchQuoteClient(name) {
+  return data.clients.find((client) =>
+    normalizeQuoteLabel(client.name) === normalizeQuoteLabel(name)
+  );
+}
+
+function applyQuoteClient(client) {
+  if (!client) return;
+  const ruc = client.ruc || client.taxId || client.identification || "";
+  const location = client.location || client.address || client.city || "";
+  if (ruc) quoteDraft.clientRuc = String(ruc);
+  if (location) quoteDraft.clientLocation = String(location);
+  const rucField = content.querySelector('[data-quote-field="clientRuc"]');
+  const locationField = content.querySelector('[data-quote-field="clientLocation"]');
+  if (rucField && ruc) rucField.value = quoteDraft.clientRuc;
+  if (locationField && location) locationField.value = quoteDraft.clientLocation;
+}
+
+function applyQuoteCatalogSelection(item, value) {
+  const product = data.products.find((candidate) =>
+    normalizeQuoteLabel(candidate.name) === normalizeQuoteLabel(value)
+  );
+  if (!product) return;
+  item.equipment = String(product.name || "");
+  if (!item.details.trim()) item.details = [product.code, product.category].filter(Boolean).join(" · ");
+  item.unitPrice = quoteProductPriceWithTax(product).toFixed(2);
+}
+
 function quoteItemName(item) {
   return String(item.equipment || "").trim();
 }
@@ -1643,7 +1981,7 @@ function renderQuoteDocument() {
 function renderQuoteItemEditor(item, index) {
   return `<tr>
     <td><input class="field-control quote-item-input" type="number" min="0.01" step="0.01" aria-label="Cantidad ${index + 1}" data-quote-item-id="${escapeHtml(item.id)}" data-quote-item-field="quantity" value="${escapeHtml(item.quantity)}"></td>
-    <td><input class="field-control quote-item-input" type="text" maxlength="240" aria-label="Equipo o servicio ${index + 1}" placeholder="Equipo / servicio" data-quote-item-id="${escapeHtml(item.id)}" data-quote-item-field="equipment" value="${escapeHtml(item.equipment)}">
+    <td><input class="field-control quote-item-input" type="text" list="quote-item-options" maxlength="240" aria-label="Equipo o servicio ${index + 1}" placeholder="Buscar producto o servicio" data-quote-item-id="${escapeHtml(item.id)}" data-quote-item-field="equipment" value="${escapeHtml(item.equipment)}">
       <input class="field-control quote-item-input quote-item-details" type="text" maxlength="1000" aria-label="Detalle ${index + 1}" placeholder="Detalle del mantenimiento (opcional)" data-quote-item-id="${escapeHtml(item.id)}" data-quote-item-field="details" value="${escapeHtml(item.details)}"></td>
     <td><input class="field-control quote-item-input" type="number" min="0" step="0.01" aria-label="Precio unitario con IVA ${index + 1}" data-quote-item-id="${escapeHtml(item.id)}" data-quote-item-field="unitPrice" value="${escapeHtml(item.unitPrice)}"></td>
     <td><button class="text-button danger" type="button" aria-label="Quitar equipo ${index + 1}" data-action="remove-quote-item" data-quote-item-id="${escapeHtml(item.id)}">Quitar</button></td>
@@ -1655,6 +1993,13 @@ function renderQuoteBuilder() {
     return '<section class="panel"><h1>Acceso restringido</h1><p>El cotizador de proformas está disponible para administración.</p></section>';
   }
   if (!quoteDraft) quoteDraft = createQuoteDraft();
+  const bankSettingsMessage = quoteSettingsError
+    ? `<div class="quote-settings-status"><p class="quote-settings-message is-error" role="status">${escapeHtml(quoteSettingsError)}</p><button class="text-button" type="button" data-action="refresh-quote-settings">Reintentar carga</button></div>`
+    : quoteSettingsLoading
+      ? '<p class="quote-settings-message" role="status">Cargando los datos de transferencia privados de Apps Script…</p>'
+      : quoteSettingsLoaded
+        ? '<p class="quote-settings-message">Configuración cargada desde Apps Script; puedes completar o corregir los campos.</p>'
+        : '<div class="quote-settings-status"><p class="quote-settings-message" role="status">Los datos predeterminados se cargan desde las propiedades privadas de Apps Script.</p><button class="text-button" type="button" data-action="refresh-quote-settings">Cargar configuración</button></div>';
   return `<div class="page-heading quote-builder-heading">
     <div><p class="eyebrow">IPE3 · PROFORMAS</p><h1>Cotizador <span class="quote-version">v${QUOTE_BUILDER_VERSION}</span></h1><p>Importa el detalle desde Excel, revisa los datos y genera una proforma lista para guardar como PDF.</p></div>
     <div class="quote-builder-heading-actions">
@@ -1666,6 +2011,7 @@ function renderQuoteBuilder() {
   <p class="quote-local-note">El Excel se procesa en este navegador; no se sube a Google Sheets ni a otro servidor. Para generar el PDF, elige «Guardar como PDF» en el diálogo de impresión.</p>
   <input id="quote-excel-file" type="file" accept=".xlsx,.xls,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden>
   <input id="quote-qr-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+  ${quoteItemOptions()}
   <div class="quote-builder-grid">
     <section class="panel quote-editor-panel">
       <div class="panel-heading"><div><h2>Datos de la proforma</h2><p>Los campos pueden corregirse después de importar el Excel.</p></div>
@@ -1675,19 +2021,19 @@ function renderQuoteBuilder() {
         ${quoteTextField("code", "Número de proforma", "text", "maxlength=\"80\" required")}
         ${quoteTextField("date", "Fecha", "date", "required")}
         ${quoteTextField("validityDays", "Validez (días)", "number", "min=\"1\" max=\"365\" step=\"1\"")}
-        ${quoteTextField("service", "Servicio cotizado", "text", "maxlength=\"180\" required")}
+        ${quoteServiceField()}
       </div></div>
       <div class="quote-form-section"><h3>Información del cliente</h3><div class="form-grid">
-        ${quoteTextField("clientAttention", "Atención / cliente", "text", "maxlength=\"240\" required")}
+        ${quoteClientField()}
         ${quoteTextField("clientRuc", "RUC", "text", "maxlength=\"40\"")}
-        ${quoteTextField("clientLocation", "Ubicación", "text", "maxlength=\"300\"")}
+        ${quoteLocationField()}
         ${quoteTextField("project", "Proyecto", "text", "maxlength=\"300\"")}
       </div></div>
       <div class="quote-form-section"><h3>Elaborado por</h3><div class="form-grid">
         ${quoteTextField("preparedBy", "Responsable", "text", "maxlength=\"120\" required")}
         ${quoteTextField("preparedTitle", "Cargo / especialidad", "text", "maxlength=\"180\"")}
         ${quoteTextField("companyName", "Empresa", "text", "maxlength=\"120\"")}
-        ${quoteTextField("companyTagline", "Lema empresarial", "text", "maxlength=\"180\"")}
+        ${quoteTextField("companyTagline", "Lema empresarial (rota al crear otra proforma)", "text", "maxlength=\"180\"")}
       </div></div>
       <div class="quote-form-section"><h3>Equipos y servicios</h3>
         <div class="quote-items-scroll"><table class="quote-editor-items"><thead><tr><th>Cant.</th><th>Equipo / servicio y detalle</th><th>Precio unitario (IVA incluido)</th><th></th></tr></thead>
@@ -1701,6 +2047,7 @@ function renderQuoteBuilder() {
         ${quoteTextareaField("terms", "Términos y condiciones (una condición por línea)", 'rows="5" maxlength="2000"')}
       </div></div>
       <div class="quote-form-section"><h3>Transferencia y depósito (opcional)</h3><div class="form-grid">
+        ${bankSettingsMessage}
         ${quoteTextField("bankName", "Banco", "text", "maxlength=\"100\"")}
         ${quoteTextField("bankType", "Tipo de cuenta", "text", "maxlength=\"100\"")}
         ${quoteTextField("bankAccount", "Número de cuenta", "text", "maxlength=\"80\"")}
@@ -3034,6 +3381,7 @@ document.querySelectorAll(".nav-item").forEach((button) => button.addEventListen
   if (!canAccessView(button.dataset.view)) return;
   activeView = button.dataset.view;
   render();
+  if (activeView === "quote-builder") void loadQuoteBankSettings();
   if (activeView === "users") void loadAccessUsers();
   if (activeView === "products") void loadLocalProductCatalog();
   if (activeView === "calendar") void loadCalendarEvents();
@@ -3050,6 +3398,7 @@ content.addEventListener("click", (event) => {
     }
     activeView = target.dataset.view;
     render();
+    if (activeView === "quote-builder") void loadQuoteBankSettings();
     if (activeView === "users") void loadAccessUsers();
     if (activeView === "products") void loadLocalProductCatalog();
     if (activeView === "calendar") void loadCalendarEvents();
@@ -3058,8 +3407,14 @@ content.addEventListener("click", (event) => {
   if (target.dataset.action === "new") openModal();
   if (target.dataset.action === "new-quote-draft" && ["admin", "superadmin"].includes(currentRole)) {
     quoteDraft = createQuoteDraft();
+    applyQuoteBankSettingsToDraft(quoteBankSettings);
     render();
   }
+  if (target.dataset.action === "refresh-quote-settings" && ["admin", "superadmin"].includes(currentRole)) void loadQuoteBankSettings();
+  if (target.dataset.action === "search-quote-location" && ["admin", "superadmin"].includes(currentRole)) openQuoteLocationSearch();
+  if (target.dataset.action === "refresh-client-rewards" && currentRole === "usuario") void loadClientRewards();
+  if (target.dataset.action === "accept-client-rewards-terms" && currentRole === "usuario") void acceptClientRewardsTerms();
+  if (target.dataset.action === "request-client-reward-redemption" && currentRole === "usuario") void requestClientRewardRedemption();
   if (target.dataset.action === "add-quote-item" && ["admin", "superadmin"].includes(currentRole)) {
     quoteDraft.items.push(newQuoteItem());
     render();
@@ -3182,6 +3537,7 @@ content.addEventListener("input", (event) => {
   } else if (event.target.matches("[data-quote-field]") && quoteDraft) {
     const field = event.target.dataset.quoteField;
     quoteDraft[field] = event.target.value;
+    if (field === "clientAttention") applyQuoteClient(matchQuoteClient(event.target.value));
     if (field === "terms") quoteDraft.termsCustomized = true;
     if (field === "advancePercent" && !quoteDraft.termsCustomized) {
       quoteDraft.terms = quoteDefaultTerms(event.target.value);
@@ -3193,6 +3549,14 @@ content.addEventListener("input", (event) => {
     const item = quoteDraft.items.find((row) => row.id === event.target.dataset.quoteItemId);
     if (item) {
       item[event.target.dataset.quoteItemField] = event.target.value;
+      if (event.target.dataset.quoteItemField === "equipment") {
+        applyQuoteCatalogSelection(item, event.target.value);
+        const row = event.target.closest("tr");
+        const detailsField = row?.querySelector('[data-quote-item-field="details"]');
+        const priceField = row?.querySelector('[data-quote-item-field="unitPrice"]');
+        if (detailsField) detailsField.value = item.details;
+        if (priceField) priceField.value = item.unitPrice;
+      }
       updateQuotePreview();
     }
   } else if (event.target.matches("[data-product-field]")) {
