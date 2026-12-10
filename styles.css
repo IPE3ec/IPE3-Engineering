@@ -439,6 +439,93 @@ textarea.field-control { min-height: 84px; resize: vertical; }
 .error-screen { max-width: 620px; margin: 10vh auto; padding: 25px; border: 1px solid rgba(251,129,129,.4); border-radius: 14px; background: linear-gradient(145deg, rgba(251,129,129,.09), rgba(251,129,129,.025)); color: #ffc0c0; line-height: 1.7; box-shadow: inset 0 1px 0 rgba(255,255,255,.045), 0 20px 48px rgba(0,0,0,.28), 0 4px 0 #070e12; }
 .error-screen h1 { font-size: 20px; }
 
+.quote-builder-heading { align-items: center; }
+.quote-version { display: inline-block; margin-left: 6px; padding: 4px 8px; border: 1px solid rgba(var(--accent-rgb),.25); border-radius: 999px; background: rgba(var(--accent-rgb),.08); color: var(--cyan); font-size: 10px; font-weight: 700; letter-spacing: .04em; vertical-align: middle; }
+.quote-builder-heading-actions, .quote-item-actions, .quote-qr-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+.quote-local-note { margin: -10px 0 20px; padding: 11px 14px; border: 1px solid rgba(112,190,207,.2); border-radius: 9px; background: rgba(112,190,207,.055); color: var(--muted); font-size: 11px; line-height: 1.55; }
+.quote-builder-grid { display: grid; grid-template-columns: minmax(0, .95fr) minmax(480px, 1.05fr); align-items: start; gap: 18px; }
+.quote-editor-panel { overflow: hidden; padding: 0 18px 20px; }
+.quote-editor-panel > .panel-heading { margin: 0 -18px 20px; padding-right: 18px; padding-left: 18px; }
+.quote-editor-panel .panel-heading p, .quote-preview-heading p { margin: 5px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.quote-form-section { padding: 17px 0; border-bottom: 1px solid rgba(112,151,163,.16); }
+.quote-form-section:last-child { border-bottom: 0; }
+.quote-form-section > h3 { margin: 0 0 13px; color: var(--text); font-size: 12px; letter-spacing: .025em; }
+.quote-form-section textarea.field-control { min-height: 110px; line-height: 1.5; }
+.quote-items-scroll { overflow-x: auto; }
+.quote-editor-items { width: 100%; min-width: 620px; border-collapse: collapse; }
+.quote-editor-items th { padding: 8px 7px; color: var(--muted); font-size: 9px; text-align: left; }
+.quote-editor-items td { padding: 6px 5px; border-top: 1px solid rgba(112,151,163,.14); vertical-align: top; }
+.quote-editor-items th:first-child, .quote-editor-items td:first-child { width: 76px; }
+.quote-editor-items th:nth-child(3), .quote-editor-items td:nth-child(3) { width: 128px; }
+.quote-editor-items th:last-child, .quote-editor-items td:last-child { width: 54px; }
+.quote-item-input { min-width: 90px; min-height: 36px; padding: 7px 8px; }
+.quote-item-details { margin-top: 6px; }
+.quote-item-actions, .quote-qr-actions { justify-content: space-between; margin-top: 12px; }
+.quote-item-actions > span, .quote-qr-actions > span { flex: 1 1 180px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.quote-qr-actions { justify-content: flex-start; }
+.quote-preview-panel { min-width: 0; }
+.quote-preview-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.quote-preview-heading h2 { margin: 0; font-size: 15px; }
+.quote-preview { overflow-x: auto; padding: 1px; border-radius: 4px; }
+.quote-document { width: 100%; min-width: 440px; margin: 0 auto; padding: 30px; border: 1px solid #d5dbe2; background: #fff; color: #172235; font-family: Arial, Helvetica, sans-serif; font-size: 10px; line-height: 1.45; box-shadow: 0 14px 36px rgba(0,0,0,.22); }
+.quote-document h1, .quote-document h2, .quote-document h3, .quote-document p { margin-top: 0; }
+.quote-document-header { display: flex; justify-content: space-between; gap: 18px; padding-bottom: 15px; border-bottom: 3px solid #153455; }
+.quote-company h1 { margin: 0; color: #153455; font-size: 20px; letter-spacing: .02em; }
+.quote-company p { margin: 4px 0 0; color: #53708b; font-size: 9px; }
+.quote-document-meta { min-width: 145px; text-align: right; }
+.quote-document-meta h2 { margin: 0 0 6px; color: #153455; font-size: 12px; }
+.quote-document-meta p { margin: 2px 0; font-size: 9px; }
+.quote-parties { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+.quote-info-card { min-width: 0; padding: 10px 11px; border: 1px solid #d8e0e8; border-radius: 4px; background: #f7f9fb; overflow-wrap: anywhere; }
+.quote-info-card h3, .quote-payment h3, .quote-terms h3, .quote-summary h3 { margin: 0 0 7px; color: #153455; font-size: 9px; letter-spacing: .035em; }
+.quote-info-card p { margin: 3px 0; }
+.quote-items-heading { margin: 18px 0 8px; color: #153455; font-size: 10px; }
+.quote-document-items { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.quote-document-items th { padding: 7px 6px; background: #153455; color: #fff; font-size: 8px; text-align: left; }
+.quote-document-items th:first-child, .quote-document-items td:first-child { width: 48px; }
+.quote-document-items th:nth-child(3), .quote-document-items th:nth-child(4) { width: 82px; }
+.quote-document-items td { padding: 7px 6px; border-bottom: 1px solid #dce2e8; vertical-align: top; overflow-wrap: anywhere; }
+.quote-document-items td small { display: block; margin-top: 3px; color: #596b7d; font-size: 8px; }
+.quote-document-items .quote-quantity { text-align: center; }
+.quote-document-items .quote-money { text-align: right; white-space: nowrap; }
+.quote-document-items .quote-empty-row { color: #718091; text-align: center; }
+.quote-payment { display: flex; justify-content: space-between; gap: 14px; margin: 14px 0; padding: 11px 13px; border: 1px solid #e6d189; background: #fff9e6; }
+.quote-payment > div { min-width: 0; }
+.quote-payment h3 { color: #745a12; }
+.quote-payment p { margin: 3px 0; overflow-wrap: anywhere; }
+.quote-payment-qr { width: 76px; height: 76px; flex: 0 0 auto; object-fit: contain; }
+.quote-terms-summary { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(165px, .8fr); gap: 14px; margin-top: 15px; }
+.quote-terms ul { display: grid; gap: 5px; margin: 0; padding-left: 15px; color: #34445a; font-size: 8px; }
+.quote-terms li { padding-left: 2px; }
+.quote-summary { align-self: start; padding: 10px; border: 1px solid #d8e0e8; background: #f7f9fb; }
+.quote-summary h3 { margin-bottom: 8px; }
+.quote-summary > div { display: flex; justify-content: space-between; gap: 7px; padding: 4px 0; border-bottom: 1px solid #dce2e8; font-size: 8px; }
+.quote-summary > div strong { text-align: right; white-space: nowrap; }
+.quote-summary .quote-advance { color: #245b8f; }
+.quote-summary .quote-grand-total { margin: 5px -5px -5px; padding: 8px 5px; border: 0; background: #153455; color: #fff; font-size: 9px; font-weight: 700; }
+.quote-signatures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px; margin-top: 34px; }
+.quote-signatures > div { display: grid; min-height: 42px; align-content: end; gap: 4px; padding-top: 7px; border-top: 1px solid #78889a; text-align: center; }
+.quote-signatures strong { font-size: 9px; }
+.quote-signatures span { color: #596b7d; font-size: 8px; }
+.quote-document-footer { margin-top: 18px; padding-top: 8px; border-top: 1px solid #dce2e8; color: #596b7d; font-size: 7px; text-align: center; }
+#quote-print-root { display: none; }
+@media (max-width: 1200px) {
+  .quote-builder-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media print {
+  @page { size: A4; margin: 11mm; }
+  html, body { min-width: 0; background: #fff !important; color: #111 !important; }
+  body.printing-quote > :not(#quote-print-root) { display: none !important; }
+  body.printing-quote #quote-print-root { display: block !important; }
+  body.printing-quote .quote-document { width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; box-shadow: none; font-size: 9px; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  body.printing-quote .quote-document-header,
+  body.printing-quote .quote-parties,
+  body.printing-quote .quote-payment,
+  body.printing-quote .quote-terms-summary,
+  body.printing-quote .quote-signatures { break-inside: avoid; page-break-inside: avoid; }
+  body.printing-quote .quote-document-items tr { break-inside: avoid; page-break-inside: avoid; }
+  body.printing-quote .quote-payment-qr { width: 68px; height: 68px; }
+}
 @media (max-width: 1050px) {
   .sidebar { width: 220px; }
   .main-column { width: calc(100% - 220px); margin-left: 220px; }
@@ -466,6 +553,12 @@ textarea.field-control { min-height: 84px; resize: vertical; }
   .content { padding: 25px 14px 22px; }
   .page-heading { align-items: flex-start; }
   .page-heading .button:not([data-action="new-calendar-event"]) { display: none; }
+  .page-heading.quote-builder-heading .button:not([data-action="new-calendar-event"]) { display: inline-flex; }
+  .quote-builder-heading { flex-direction: column; }
+  .quote-builder-heading-actions { width: 100%; }
+  .quote-builder-heading-actions .button { flex: 1 1 auto; }
+  .quote-preview-heading { align-items: flex-start; flex-wrap: wrap; }
+  .quote-document { padding: 20px; }
   .stats-grid { gap: 9px; }
   .dashboard-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .quick-nav-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

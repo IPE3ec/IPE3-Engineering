@@ -162,11 +162,12 @@ const NAV_LABELS = {
   users: "Usuarios",
   calendar: "Calendario",
   documents: "Documentos",
+  "quote-builder": "Cotizador",
   ...Object.fromEntries(Object.entries(MODULES).map(([key, value]) => [key, value.label]))
 };
 const ROLE_VIEWS = {
-  superadmin: ["dashboard", "users", "calendar", "documents", "clients", "quotes", "projects", "tasks", "expenses", "equipment", "products"],
-  admin: ["dashboard", "calendar", "documents", "clients", "quotes", "projects", "tasks", "expenses", "equipment", "products"],
+  superadmin: ["dashboard", "users", "calendar", "documents", "clients", "quotes", "quote-builder", "projects", "tasks", "expenses", "equipment", "products"],
+  admin: ["dashboard", "calendar", "documents", "clients", "quotes", "quote-builder", "projects", "tasks", "expenses", "equipment", "products"],
   tecnico: ["dashboard", "calendar", "projects", "tasks", "equipment"],
   usuario: ["dashboard", "quotes"],
 };
@@ -175,6 +176,29 @@ const ROLE_LABELS = {
   admin: "Administrador",
   tecnico: "Técnico",
   usuario: "Cliente",
+};
+const QUOTE_EXCEL_URL = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+const QUOTE_EXCEL_INTEGRITY = "sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT";
+const QUOTE_MAX_EXCEL_BYTES = 10 * 1024 * 1024;
+const QUOTE_MAX_ITEMS = 150;
+const QUOTE_BUILDER_VERSION = "1.0.0";
+const QUOTE_META_ALIASES = {
+  clientAttention: ["atencion", "cliente", "nombre del cliente", "razon social", "institucion"],
+  clientRuc: ["ruc", "identificacion tributaria"],
+  clientLocation: ["ubicacion", "direccion", "direccion del cliente", "ciudad"],
+  project: ["proyecto", "nombre del proyecto"],
+  service: ["servicio", "tipo de servicio", "servicio cotizado"],
+  date: ["fecha", "fecha de cotizacion"],
+  validityDays: ["validez", "validez dias", "dias de validez"],
+  preparedBy: ["elaborado por", "responsable", "asesor", "tecnico responsable"],
+  preparedTitle: ["especialidad", "cargo", "profesion"],
+  bankName: ["banco", "banco de transferencia"],
+  bankType: ["tipo de cuenta", "cuenta bancaria"],
+  bankAccount: ["numero de cuenta", "n de cuenta", "cuenta"],
+  bankHolder: ["titular", "beneficiario"],
+  paymentNote: ["pago rapido app", "nota de pago", "instrucciones de pago"],
+  taxRate: ["iva", "iva porcentaje", "impuestos"],
+  advancePercent: ["anticipo", "porcentaje de anticipo"],
 };
 const content = document.querySelector("#content");
 const modalOverlay = document.querySelector("#modal-overlay");
@@ -185,6 +209,8 @@ const sidebar = document.querySelector("#sidebar");
 const notificationOverlay = document.querySelector("#notification-overlay");
 let activeView = "dashboard";
 let currentRole = "";
+let quoteDraft = null;
+let quoteExcelLibraryPromise = null;
 let editingRecordId = null;
 let toastTimer;
 let data = EMPTY_DATA();
@@ -1282,6 +1308,641 @@ function renderModule(key, query = "") {
     `;
 }
 
+const DEFAULT_QUOTE_TERMS = [
+  "Forma de pago: {advance}% de anticipo para inicio de trabajos / {balance}% al entregar los informes.",
+  "Tiempo de ejecución: 1 a 2 días laborables tras confirmación del anticipo.",
+  "Entregables: Reporte Técnico individual por equipo para auditorías ACESS.",
+  "Garantía: 90 días en mano de obra, ajustes y calibraciones ejecutadas.",
+  "Repuestos: Piezas de desgaste no contempladas se cotizan previamente.",
+];
+
+function quoteLocalDate() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Guayaquil",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function newQuoteItem() {
+  const id = globalThis.crypto?.randomUUID?.() || `item-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  return { id, quantity: "1", equipment: "", details: "", unitPrice: "" };
+}
+
+function createQuoteDraft() {
+  const date = quoteLocalDate();
+  const codeDate = date.replaceAll("-", "");
+  const suffix = Math.random().toString(36).slice(2, 5).toUpperCase().padEnd(3, "0");
+  return {
+    code: `COT-${codeDate}-${suffix}`,
+    date,
+    validityDays: "15",
+    clientAttention: "",
+    clientRuc: "",
+    clientLocation: "",
+    project: "",
+    preparedBy: "Equipo IPE3 Engineering",
+    preparedTitle: "Equipo técnico",
+    companyName: "IPE3 Engineering",
+    companyTagline: "Servicios Tecnológicos & Automatización",
+    service: "Mantenimiento Preventivo de Equipos Biomédicos",
+    taxRate: "15",
+    advancePercent: "75",
+    bankName: "",
+    bankType: "",
+    bankAccount: "",
+    bankHolder: "",
+    paymentNote: "",
+    terms: quoteDefaultTerms("75"),
+    qrImageData: "",
+    items: [newQuoteItem()],
+  };
+}
+
+function normalizeQuoteLabel(value) {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function quoteMetadataField(value) {
+  const label = normalizeQuoteLabel(value);
+  return Object.entries(QUOTE_META_ALIASES).find(([, aliases]) =>
+    aliases.some((alias) => label === alias || (alias.length >= 7 && label.includes(alias)))
+  )?.[0] || "";
+}
+
+function quoteHeaderIndex(headers, aliases) {
+  const normalizedHeaders = headers.map(normalizeQuoteLabel);
+  const exactIndex = normalizedHeaders.findIndex((header) => aliases.includes(header));
+  if (exactIndex >= 0) return exactIndex;
+  return normalizedHeaders.findIndex((header) =>
+    aliases.some((alias) => alias.length >= 8 && header.includes(alias))
+  );
+}
+
+function quoteTableHeader(headers, rowIndex) {
+  const quantityIndex = quoteHeaderIndex(headers, ["cantidad", "cant", "qty", "unidades"]);
+  const detailIndex = quoteHeaderIndex(headers, [
+    "detalle",
+    "detalle del mantenimiento",
+    "descripcion del mantenimiento",
+    "descripcion del servicio",
+    "trabajo realizado",
+    "especificaciones",
+    "observaciones",
+  ]);
+  const equipmentIndex = quoteHeaderIndex(headers, [
+    "equipo",
+    "equipo servicio",
+    "equipo producto",
+    "equipo servicio producto",
+    "nombre del equipo",
+    "producto",
+    "articulo",
+    "item",
+    "descripcion del equipo servicio",
+    "descripcion del equipo",
+    "descripcion del producto",
+    "equipo servicio descripcion",
+    "servicio",
+  ]);
+  const genericDescriptionIndex = quoteHeaderIndex(headers, ["descripcion"]);
+  const nameIndex = equipmentIndex >= 0
+    ? equipmentIndex
+    : genericDescriptionIndex >= 0 ? genericDescriptionIndex : detailIndex;
+  const finalDetailIndex = detailIndex === nameIndex ? -1 : detailIndex;
+  const unitPriceIndex = quoteHeaderIndex(headers, [
+    "precio unitario",
+    "p unitario",
+    "valor unitario",
+    "costo unitario",
+    "precio",
+    "valor",
+    "p u",
+  ]);
+  const totalIndex = quoteHeaderIndex(headers, ["total", "total usd", "precio total", "valor total"]);
+  const score = (nameIndex >= 0 ? 5 : 0) + (unitPriceIndex >= 0 ? 3 : 0) +
+    (totalIndex >= 0 ? 2 : 0) + (quantityIndex >= 0 ? 1 : 0) + (finalDetailIndex >= 0 ? 1 : 0);
+  if (nameIndex < 0 || (unitPriceIndex < 0 && totalIndex < 0)) return null;
+  return {
+    rowIndex,
+    quantityIndex,
+    nameIndex,
+    detailIndex: finalDetailIndex,
+    unitPriceIndex,
+    totalIndex,
+    score,
+  };
+}
+
+function findQuoteTableHeader(rows) {
+  let best = null;
+  const rowLimit = Math.min(rows.length, 30);
+  for (let rowIndex = 0; rowIndex < rowLimit; rowIndex += 1) {
+    const candidate = quoteTableHeader(rows[rowIndex] || [], rowIndex);
+    if (candidate && (!best || candidate.score > best.score)) best = candidate;
+  }
+  return best;
+}
+
+function parseQuoteNumber(value) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  let normalized = String(value ?? "").trim().replace(/[^\d,.-]/g, "");
+  if (!normalized) return null;
+  const lastComma = normalized.lastIndexOf(",");
+  const lastDot = normalized.lastIndexOf(".");
+  if (lastComma >= 0 && lastDot >= 0) {
+    normalized = lastComma > lastDot
+      ? normalized.replace(/\./g, "").replace(",", ".")
+      : normalized.replace(/,/g, "");
+  } else if (lastComma >= 0) {
+    const decimalLength = normalized.length - lastComma - 1;
+    normalized = decimalLength > 0 && decimalLength <= 2
+      ? normalized.replace(",", ".")
+      : normalized.replace(/,/g, "");
+  }
+  const number = Number(normalized);
+  return Number.isFinite(number) ? number : null;
+}
+
+function normalizeQuoteDate(value) {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return new Date(Date.UTC(value.getFullYear(), value.getMonth(), value.getDate())).toISOString().slice(0, 10);
+  }
+  const text = String(value ?? "").trim();
+  const isoMatch = text.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2].padStart(2, "0")}-${isoMatch[3].padStart(2, "0")}`;
+  const localMatch = text.match(/^(\d{1,2})[/. -](\d{1,2})[/. -](\d{2,4})$/);
+  if (localMatch) {
+    const year = localMatch[3].length === 2 ? `20${localMatch[3]}` : localMatch[3];
+    return `${year}-${localMatch[2].padStart(2, "0")}-${localMatch[1].padStart(2, "0")}`;
+  }
+  return "";
+}
+
+function quoteNumberFieldValue(field, value) {
+  if (["validityDays", "taxRate", "advancePercent"].includes(field)) {
+    const parsed = parseQuoteNumber(value);
+    return parsed == null ? "" : String(parsed);
+  }
+  if (field === "date") return normalizeQuoteDate(value);
+  return String(value ?? "").trim();
+}
+
+function quotePercentLabel(value) {
+  const parsed = parseQuoteNumber(value);
+  return parsed == null ? "0" : new Intl.NumberFormat("es-EC", { maximumFractionDigits: 2 }).format(parsed);
+}
+
+function quoteDefaultTerms(advancePercent) {
+  const advance = parseQuoteNumber(advancePercent) ?? 75;
+  return DEFAULT_QUOTE_TERMS
+    .map((term) => term.replace("{advance}", quotePercentLabel(advance)).replace("{balance}", quotePercentLabel(100 - advance)))
+    .join("\n");
+}
+
+function quoteTextField(field, label, type = "text", attributes = "") {
+  return `<div class="form-field">
+    <label for="quote-${field}">${escapeHtml(label)}</label>
+    <input class="field-control" id="quote-${field}" data-quote-field="${field}" type="${type}" value="${escapeHtml(quoteDraft[field])}" ${attributes}>
+  </div>`;
+}
+
+function quoteTextareaField(field, label, attributes = "") {
+  return `<div class="form-field full-width">
+    <label for="quote-${field}">${escapeHtml(label)}</label>
+    <textarea class="field-control" id="quote-${field}" data-quote-field="${field}" ${attributes}>${escapeHtml(quoteDraft[field])}</textarea>
+  </div>`;
+}
+
+function quoteItemName(item) {
+  return String(item.equipment || "").trim();
+}
+
+function quoteItemDetails(item) {
+  return String(item.details || "").trim();
+}
+
+function quoteTotals() {
+  const gross = quoteDraft.items.reduce((sum, item) => {
+    const quantity = Math.max(0, parseQuoteNumber(item.quantity) || 0);
+    const unitPrice = Math.max(0, parseQuoteNumber(item.unitPrice) || 0);
+    return sum + quantity * unitPrice;
+  }, 0);
+  const taxRate = Math.max(0, parseQuoteNumber(quoteDraft.taxRate) || 0);
+  const net = taxRate ? gross / (1 + taxRate / 100) : gross;
+  const advanceRate = Math.min(100, Math.max(0, parseQuoteNumber(quoteDraft.advancePercent) || 0));
+  const advance = gross * advanceRate / 100;
+  return { gross, net, tax: gross - net, advance, balance: gross - advance, taxRate, advanceRate };
+}
+
+function quoteDateLabel(value) {
+  const date = normalizeQuoteDate(value);
+  if (!date) return escapeHtml(value || "—");
+  return new Intl.DateTimeFormat("es-EC", {
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T12:00:00Z`));
+}
+
+function quoteMarkup(value) {
+  return escapeHtml(value || "—").replace(/\r?\n/g, "<br>");
+}
+
+function renderQuoteDocument() {
+  const totals = quoteTotals();
+  const itemRows = quoteDraft.items.filter((item) => quoteItemName(item)).map((item) => {
+    const quantity = Math.max(0, parseQuoteNumber(item.quantity) || 0);
+    const unitPrice = Math.max(0, parseQuoteNumber(item.unitPrice) || 0);
+    return `<tr>
+      <td class="quote-quantity">${escapeHtml(quantity)}</td>
+      <td><strong>${quoteMarkup(quoteItemName(item))}</strong>${quoteItemDetails(item) ? `<small>${quoteMarkup(quoteItemDetails(item))}</small>` : ""}</td>
+      <td class="quote-money">${escapeHtml(currency(unitPrice))}</td>
+      <td class="quote-money">${escapeHtml(currency(quantity * unitPrice))}</td>
+    </tr>`;
+  }).join("");
+  const termRows = String(quoteDraft.terms || "").split(/\r?\n/).map((term) => term.trim()).filter(Boolean).map((term) => {
+    const separator = term.indexOf(":");
+    return `<li>${separator > 0
+      ? `<strong>${escapeHtml(term.slice(0, separator + 1))}</strong> ${quoteMarkup(term.slice(separator + 1).trim())}`
+      : quoteMarkup(term)}</li>`;
+  }).join("");
+  const paymentLines = [
+    quoteDraft.bankName && `<p><strong>Banco:</strong> ${quoteMarkup(quoteDraft.bankName)}${quoteDraft.bankType ? ` · <strong>Tipo:</strong> ${quoteMarkup(quoteDraft.bankType)}` : ""}</p>`,
+    quoteDraft.bankAccount && `<p><strong>N.º de cuenta:</strong> ${quoteMarkup(quoteDraft.bankAccount)}</p>`,
+    quoteDraft.bankHolder && `<p><strong>Titular:</strong> ${quoteMarkup(quoteDraft.bankHolder)}</p>`,
+    quoteDraft.paymentNote && `<p><strong>Pago:</strong> ${quoteMarkup(quoteDraft.paymentNote)}</p>`,
+  ].filter(Boolean);
+  const paymentMarkup = paymentLines.length || quoteDraft.qrImageData
+    ? `<section class="quote-payment">
+        <div><h3>DATOS PARA TRANSFERENCIA / DEPÓSITO DIRECTO</h3>${paymentLines.join("")}</div>
+        ${quoteDraft.qrImageData ? `<img class="quote-payment-qr" src="${escapeHtml(quoteDraft.qrImageData)}" alt="Código QR de pago">` : ""}
+      </section>`
+    : "";
+  const termsText = termRows || '<li>Condiciones del servicio por confirmar.</li>';
+  const balanceRate = 100 - totals.advanceRate;
+
+  return `<article class="quote-document">
+    <header class="quote-document-header">
+      <div class="quote-company"><h1>${quoteMarkup(quoteDraft.companyName)}</h1><p>${quoteMarkup(quoteDraft.companyTagline)}</p></div>
+      <div class="quote-document-meta">
+        <h2>COTIZACIÓN DE SERVICIO</h2>
+        <p><strong>Proforma:</strong> ${quoteMarkup(quoteDraft.code)}</p>
+        <p><strong>Fecha:</strong> ${quoteDateLabel(quoteDraft.date)}</p>
+        <p><strong>Validez:</strong> ${quoteMarkup(quoteDraft.validityDays)} días</p>
+      </div>
+    </header>
+    <section class="quote-parties">
+      <div class="quote-info-card"><h3>INFORMACIÓN DEL CLIENTE</h3>
+        <p><strong>Atención:</strong> ${quoteMarkup(quoteDraft.clientAttention)}</p>
+        ${quoteDraft.clientRuc ? `<p><strong>RUC:</strong> ${quoteMarkup(quoteDraft.clientRuc)}</p>` : ""}
+        ${quoteDraft.clientLocation ? `<p><strong>Ubicación:</strong> ${quoteMarkup(quoteDraft.clientLocation)}</p>` : ""}
+        ${quoteDraft.project ? `<p><strong>Proyecto:</strong> ${quoteMarkup(quoteDraft.project)}</p>` : ""}
+      </div>
+      <div class="quote-info-card"><h3>ELABORADO POR</h3>
+        <p><strong>${quoteMarkup(quoteDraft.preparedBy)}</strong></p>
+        ${quoteDraft.preparedTitle ? `<p>${quoteMarkup(quoteDraft.preparedTitle)}</p>` : ""}
+        <p><strong>Empresa:</strong> ${quoteMarkup(quoteDraft.companyName)}</p>
+        ${quoteDraft.service ? `<p><strong>Servicio:</strong> ${quoteMarkup(quoteDraft.service)}</p>` : ""}
+      </div>
+    </section>
+    <h3 class="quote-items-heading">1. DETALLE DE EQUIPOS Y SERVICIOS</h3>
+    <table class="quote-document-items">
+      <thead><tr><th>CANT.</th><th>DESCRIPCIÓN DEL EQUIPO / SERVICIO</th><th>P. UNITARIO</th><th>TOTAL USD</th></tr></thead>
+      <tbody>${itemRows || '<tr><td colspan="4" class="quote-empty-row">Agrega equipos o servicios para ver el detalle.</td></tr>'}</tbody>
+    </table>
+    ${paymentMarkup}
+    <section class="quote-terms-summary">
+      <div class="quote-terms"><h3>TÉRMINOS Y CONDICIONES DEL SERVICIO</h3><ul>${termsText}</ul></div>
+      <div class="quote-summary">
+        <h3>RESUMEN DE PAGO</h3>
+        <div><span>Subtotal Neto:</span><strong>${escapeHtml(currency(totals.net))}</strong></div>
+        <div><span>IVA / Impuestos (${escapeHtml(totals.taxRate)}%):</span><strong>${escapeHtml(currency(totals.tax))}</strong></div>
+        <div class="quote-advance"><span>Anticipo a Cancelar (${escapeHtml(totals.advanceRate)}%):</span><strong>${escapeHtml(currency(totals.advance))}</strong></div>
+        <div><span>Saldo a la Entrega (${escapeHtml(balanceRate)}%):</span><strong>${escapeHtml(currency(totals.balance))}</strong></div>
+        <div class="quote-grand-total"><span>TOTAL (INC. IVA):</span><strong>${escapeHtml(currency(totals.gross))} USD</strong></div>
+      </div>
+    </section>
+    <section class="quote-signatures">
+      <div><strong>${quoteMarkup(quoteDraft.preparedBy)}</strong><span>${quoteMarkup(quoteDraft.companyName)} / ${quoteMarkup(quoteDraft.preparedTitle)}</span></div>
+      <div><strong>Aceptado por el Cliente</strong><span>Firma / Sello de conformidad</span></div>
+    </section>
+    <footer class="quote-document-footer">${quoteMarkup(quoteDraft.companyName)} — ${quoteMarkup(quoteDraft.companyTagline)}</footer>
+  </article>`;
+}
+
+function renderQuoteItemEditor(item, index) {
+  return `<tr>
+    <td><input class="field-control quote-item-input" type="number" min="0.01" step="0.01" aria-label="Cantidad ${index + 1}" data-quote-item-id="${escapeHtml(item.id)}" data-quote-item-field="quantity" value="${escapeHtml(item.quantity)}"></td>
+    <td><input class="field-control quote-item-input" type="text" maxlength="240" aria-label="Equipo o servicio ${index + 1}" placeholder="Equipo / servicio" data-quote-item-id="${escapeHtml(item.id)}" data-quote-item-field="equipment" value="${escapeHtml(item.equipment)}">
+      <input class="field-control quote-item-input quote-item-details" type="text" maxlength="1000" aria-label="Detalle ${index + 1}" placeholder="Detalle del mantenimiento (opcional)" data-quote-item-id="${escapeHtml(item.id)}" data-quote-item-field="details" value="${escapeHtml(item.details)}"></td>
+    <td><input class="field-control quote-item-input" type="number" min="0" step="0.01" aria-label="Precio unitario con IVA ${index + 1}" data-quote-item-id="${escapeHtml(item.id)}" data-quote-item-field="unitPrice" value="${escapeHtml(item.unitPrice)}"></td>
+    <td><button class="text-button danger" type="button" aria-label="Quitar equipo ${index + 1}" data-action="remove-quote-item" data-quote-item-id="${escapeHtml(item.id)}">Quitar</button></td>
+  </tr>`;
+}
+
+function renderQuoteBuilder() {
+  if (!["admin", "superadmin"].includes(currentRole)) {
+    return '<section class="panel"><h1>Acceso restringido</h1><p>El cotizador de proformas está disponible para administración.</p></section>';
+  }
+  if (!quoteDraft) quoteDraft = createQuoteDraft();
+  return `<div class="page-heading quote-builder-heading">
+    <div><p class="eyebrow">IPE3 · PROFORMAS</p><h1>Cotizador <span class="quote-version">v${QUOTE_BUILDER_VERSION}</span></h1><p>Importa el detalle desde Excel, revisa los datos y genera una proforma lista para guardar como PDF.</p></div>
+    <div class="quote-builder-heading-actions">
+      <button class="button button-quiet" type="button" data-action="download-quote-template">Plantilla Excel</button>
+      <button class="button button-quiet" type="button" data-action="import-quote-excel">Cargar Excel</button>
+      <button class="button button-primary" type="button" data-action="print-quote">Generar PDF</button>
+    </div>
+  </div>
+  <p class="quote-local-note">El Excel se procesa en este navegador; no se sube a Google Sheets ni a otro servidor. Para generar el PDF, elige «Guardar como PDF» en el diálogo de impresión.</p>
+  <input id="quote-excel-file" type="file" accept=".xlsx,.xls,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden>
+  <input id="quote-qr-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+  <div class="quote-builder-grid">
+    <section class="panel quote-editor-panel">
+      <div class="panel-heading"><div><h2>Datos de la proforma</h2><p>Los campos pueden corregirse después de importar el Excel.</p></div>
+        <button class="text-button" type="button" data-action="new-quote-draft">Nueva</button>
+      </div>
+      <div class="quote-form-section"><h3>Identificación</h3><div class="form-grid">
+        ${quoteTextField("code", "Número de proforma", "text", "maxlength=\"80\" required")}
+        ${quoteTextField("date", "Fecha", "date", "required")}
+        ${quoteTextField("validityDays", "Validez (días)", "number", "min=\"1\" max=\"365\" step=\"1\"")}
+        ${quoteTextField("service", "Servicio cotizado", "text", "maxlength=\"180\" required")}
+      </div></div>
+      <div class="quote-form-section"><h3>Información del cliente</h3><div class="form-grid">
+        ${quoteTextField("clientAttention", "Atención / cliente", "text", "maxlength=\"240\" required")}
+        ${quoteTextField("clientRuc", "RUC", "text", "maxlength=\"40\"")}
+        ${quoteTextField("clientLocation", "Ubicación", "text", "maxlength=\"300\"")}
+        ${quoteTextField("project", "Proyecto", "text", "maxlength=\"300\"")}
+      </div></div>
+      <div class="quote-form-section"><h3>Elaborado por</h3><div class="form-grid">
+        ${quoteTextField("preparedBy", "Responsable", "text", "maxlength=\"120\" required")}
+        ${quoteTextField("preparedTitle", "Cargo / especialidad", "text", "maxlength=\"180\"")}
+        ${quoteTextField("companyName", "Empresa", "text", "maxlength=\"120\"")}
+        ${quoteTextField("companyTagline", "Lema empresarial", "text", "maxlength=\"180\"")}
+      </div></div>
+      <div class="quote-form-section"><h3>Equipos y servicios</h3>
+        <div class="quote-items-scroll"><table class="quote-editor-items"><thead><tr><th>Cant.</th><th>Equipo / servicio y detalle</th><th>Precio unitario (IVA incluido)</th><th></th></tr></thead>
+        <tbody>${quoteDraft.items.map(renderQuoteItemEditor).join("")}</tbody></table></div>
+        <div class="quote-item-actions"><button class="button button-quiet" type="button" data-action="add-quote-item">Agregar equipo / servicio</button>
+          <span>El total de cada línea se calcula como cantidad × precio unitario.</span></div>
+      </div>
+      <div class="quote-form-section"><h3>Impuestos y condiciones</h3><div class="form-grid">
+        ${quoteTextField("taxRate", "IVA / impuestos (%)", "number", "min=\"0\" max=\"100\" step=\"0.01\"")}
+        ${quoteTextField("advancePercent", "Anticipo (%)", "number", "min=\"0\" max=\"100\" step=\"0.01\"")}
+        ${quoteTextareaField("terms", "Términos y condiciones (una condición por línea)", 'rows="5" maxlength="2000"')}
+      </div></div>
+      <div class="quote-form-section"><h3>Transferencia y depósito (opcional)</h3><div class="form-grid">
+        ${quoteTextField("bankName", "Banco", "text", "maxlength=\"100\"")}
+        ${quoteTextField("bankType", "Tipo de cuenta", "text", "maxlength=\"100\"")}
+        ${quoteTextField("bankAccount", "Número de cuenta", "text", "maxlength=\"80\"")}
+        ${quoteTextField("bankHolder", "Titular", "text", "maxlength=\"180\"")}
+        ${quoteTextField("paymentNote", "Instrucciones de pago", "text", "maxlength=\"250\"")}
+      </div>
+      <div class="quote-qr-actions"><button class="button button-quiet" type="button" data-action="upload-quote-qr">Cargar QR de pago</button>
+        ${quoteDraft.qrImageData ? '<button class="text-button danger" type="button" data-action="remove-quote-qr">Quitar QR</button>' : ""}
+        <span>Los datos bancarios y el QR son opcionales; se guardan solo en esta proforma.</span></div>
+      </div>
+    </section>
+    <section class="quote-preview-panel" aria-label="Vista previa de la proforma">
+      <div class="quote-preview-heading"><div><h2>Vista previa</h2><p>Formato A4 listo para imprimir o guardar como PDF.</p></div>
+        <button class="button button-primary" type="button" data-action="print-quote">Generar PDF</button></div>
+      <div id="quote-preview" class="quote-preview">${renderQuoteDocument()}</div>
+    </section>
+  </div>`;
+}
+
+function updateQuotePreview() {
+  const preview = document.querySelector("#quote-preview");
+  if (preview && quoteDraft) preview.innerHTML = renderQuoteDocument();
+}
+
+async function loadQuoteExcelLibrary() {
+  if (window.XLSX) return window.XLSX;
+  if (!quoteExcelLibraryPromise) {
+    quoteExcelLibraryPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = QUOTE_EXCEL_URL;
+      script.integrity = QUOTE_EXCEL_INTEGRITY;
+      script.crossOrigin = "anonymous";
+      script.onload = () => {
+        if (window.XLSX) resolve(window.XLSX);
+        else reject(new Error("La biblioteca de Excel cargó sin inicializarse."));
+      };
+      script.onerror = () => {
+        quoteExcelLibraryPromise = null;
+        reject(new Error("No se pudo cargar el lector de Excel. Revisa la conexión e inténtalo otra vez."));
+      };
+      document.head.appendChild(script);
+    });
+  }
+  return quoteExcelLibraryPromise;
+}
+
+function extractQuoteMetadataPairs(rows, metadata) {
+  rows.forEach((row) => {
+    for (let index = 0; index < row.length - 1; index += 1) {
+      const field = quoteMetadataField(row[index]);
+      if (!field) continue;
+      const value = row.slice(index + 1).find((cell) => String(cell ?? "").trim());
+      if (value && !quoteMetadataField(value)) metadata[field] = value;
+    }
+  });
+}
+
+function applyQuoteMetadataColumns(headers, rows, header, metadata) {
+  const columns = Object.entries(QUOTE_META_ALIASES).map(([field, aliases]) => ({
+    field,
+    index: quoteHeaderIndex(headers, aliases),
+  })).filter((column) => column.index >= 0 &&
+    ![header.nameIndex, header.detailIndex, header.quantityIndex, header.unitPriceIndex, header.totalIndex].includes(column.index));
+  rows.slice(header.rowIndex + 1).forEach((row) => {
+    columns.forEach(({ field, index }) => {
+      const value = row[index];
+      if (String(value ?? "").trim()) metadata[field] = value;
+    });
+  });
+}
+
+async function importQuoteExcel(file) {
+  if (!["admin", "superadmin"].includes(currentRole)) {
+    notify("Solo administración puede cargar archivos al cotizador.", true);
+    return;
+  }
+  if (!file) return;
+  if (file.size > QUOTE_MAX_EXCEL_BYTES) {
+    notify("El archivo supera el límite de 10 MB.", true);
+    return;
+  }
+
+  try {
+    notify("Leyendo el archivo Excel en este navegador...");
+    const xlsx = await loadQuoteExcelLibrary();
+    const workbook = xlsx.read(await file.arrayBuffer(), {
+      type: "array",
+      cellDates: true,
+      sheetRows: 1000,
+    });
+    const metadata = {};
+    let bestImport = null;
+
+    workbook.SheetNames.forEach((sheetName) => {
+      const rows = xlsx.utils.sheet_to_json(workbook.Sheets[sheetName], {
+        header: 1,
+        defval: "",
+        raw: false,
+        blankrows: false,
+      });
+      const header = findQuoteTableHeader(rows);
+      extractQuoteMetadataPairs(header ? rows.slice(0, header.rowIndex) : rows, metadata);
+      if (!header) return;
+      applyQuoteMetadataColumns(rows[header.rowIndex], rows, header, metadata);
+      const items = rows.slice(header.rowIndex + 1).map((row) => {
+        const equipment = String(row[header.nameIndex] ?? "").trim();
+        const details = header.detailIndex >= 0 ? String(row[header.detailIndex] ?? "").trim() : "";
+        const quantityValue = header.quantityIndex >= 0 ? parseQuoteNumber(row[header.quantityIndex]) : 1;
+        const quantity = quantityValue == null ? 1 : quantityValue;
+        const lineTotal = header.totalIndex >= 0 ? parseQuoteNumber(row[header.totalIndex]) : null;
+        let unitPrice = header.unitPriceIndex >= 0 ? parseQuoteNumber(row[header.unitPriceIndex]) : null;
+        if (unitPrice == null && lineTotal != null && quantity > 0) unitPrice = lineTotal / quantity;
+        if (!equipment && !details) return null;
+        return {
+          ...newQuoteItem(),
+          quantity: String(quantity),
+          equipment: equipment || details,
+          details: equipment ? details : "",
+          unitPrice: unitPrice == null ? "" : String(unitPrice),
+        };
+      }).filter((item) => item && Number(item.quantity) > 0);
+      if (!items.length) return;
+      if (!bestImport || items.length > bestImport.items.length) {
+        bestImport = { items, sheetName };
+      }
+    });
+
+    if (!bestImport) {
+      throw new Error("No encontré filas de cotización. Usa la hoja Detalle de la plantilla con columnas Cantidad, Equipo/Servicio y Precio unitario.");
+    }
+    if (bestImport.items.length > QUOTE_MAX_ITEMS) {
+      throw new Error(`El archivo tiene más de ${QUOTE_MAX_ITEMS} filas de equipos; divídelo en varias proformas.`);
+    }
+
+    Object.entries(metadata).forEach(([field, value]) => {
+      const normalizedValue = quoteNumberFieldValue(field, value);
+      if (normalizedValue) quoteDraft[field] = normalizedValue;
+    });
+    if (!quoteDraft.termsCustomized) quoteDraft.terms = quoteDefaultTerms(quoteDraft.advancePercent);
+    quoteDraft.items = bestImport.items;
+    render();
+    notify(`Importé ${bestImport.items.length} filas desde la hoja «${bestImport.sheetName}». Revisa los datos antes de generar el PDF.`);
+  } catch (error) {
+    notify(`No se pudo importar el Excel: ${error.message}`, true);
+  }
+}
+
+async function downloadQuoteExcelTemplate() {
+  if (!["admin", "superadmin"].includes(currentRole)) return;
+  try {
+    const xlsx = await loadQuoteExcelLibrary();
+    const workbook = xlsx.utils.book_new();
+    const metadata = [
+      ["Campo", "Valor"],
+      ["Atención", ""],
+      ["RUC", ""],
+      ["Ubicación", ""],
+      ["Proyecto", ""],
+      ["Servicio", ""],
+      ["Fecha", ""],
+      ["Validez (días)", 15],
+      ["Elaborado por", ""],
+      ["Especialidad", ""],
+      ["Banco", ""],
+      ["Tipo de cuenta", ""],
+      ["Número de cuenta", ""],
+      ["Titular", ""],
+      ["Instrucciones de pago", ""],
+      ["IVA (%)", 15],
+      ["Anticipo (%)", 75],
+    ];
+    const items = [
+      ["Cantidad", "Equipo / Servicio", "Detalle del mantenimiento", "Precio unitario (IVA incluido)"],
+      ["", "", "", ""],
+    ];
+    xlsx.utils.book_append_sheet(workbook, xlsx.utils.aoa_to_sheet(metadata), "Datos");
+    xlsx.utils.book_append_sheet(workbook, xlsx.utils.aoa_to_sheet(items), "Detalle");
+    xlsx.writeFile(workbook, "Plantilla_Cotizador_IPE3.xlsx");
+    notify("Descargué la plantilla Excel del cotizador.");
+  } catch (error) {
+    notify(`No se pudo crear la plantilla Excel: ${error.message}`, true);
+  }
+}
+
+async function loadQuoteQrImage(file) {
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+    throw new Error("El QR debe ser una imagen PNG, JPG o WebP.");
+  }
+  if (file.size > 2 * 1024 * 1024) throw new Error("La imagen QR no puede superar 2 MB.");
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("No se pudo leer la imagen QR."));
+    reader.readAsDataURL(file);
+  });
+  quoteDraft.qrImageData = dataUrl;
+  updateQuotePreview();
+}
+
+function printQuoteAsPdf() {
+  if (!["admin", "superadmin"].includes(currentRole)) {
+    notify("Solo administración puede generar proformas.", true);
+    return;
+  }
+  if (!quoteDraft.clientAttention.trim() || !quoteDraft.preparedBy.trim() || !quoteDraft.service.trim()) {
+    notify("Completa cliente, responsable y servicio antes de generar la proforma.", true);
+    return;
+  }
+  const items = quoteDraft.items.filter((item) => quoteItemName(item));
+  if (!items.length || items.some((item) =>
+    (parseQuoteNumber(item.quantity) || 0) <= 0 ||
+    (parseQuoteNumber(item.unitPrice) ?? -1) < 0
+  ) || quoteTotals().gross <= 0) {
+    notify("Agrega al menos un equipo o servicio con cantidad y precio válidos.", true);
+    return;
+  }
+  const taxRate = parseQuoteNumber(quoteDraft.taxRate);
+  const advancePercent = parseQuoteNumber(quoteDraft.advancePercent);
+  if (taxRate == null || taxRate < 0 || taxRate > 100 || advancePercent == null || advancePercent < 0 || advancePercent > 100) {
+    notify("Revisa que IVA y anticipo estén entre 0 y 100%.", true);
+    return;
+  }
+
+  const printRoot = document.querySelector("#quote-print-root");
+  printRoot.innerHTML = renderQuoteDocument();
+  printRoot.hidden = false;
+  printRoot.setAttribute("aria-hidden", "false");
+  document.body.classList.add("printing-quote");
+  const cleanup = () => {
+    printRoot.hidden = true;
+    printRoot.innerHTML = "";
+    printRoot.setAttribute("aria-hidden", "true");
+    document.body.classList.remove("printing-quote");
+  };
+  window.addEventListener("afterprint", cleanup, { once: true });
+  try {
+    window.print();
+  } finally {
+    cleanup();
+  }
+}
+
 function calendarDateValue(date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -2170,9 +2831,11 @@ function render(query = "") {
       ? renderCalendar()
     : activeView === "documents"
       ? renderDocuments()
+    : activeView === "quote-builder"
+      ? renderQuoteBuilder()
       : renderModule(activeView, query);
   document.querySelector("#add-button").hidden =
-    ["dashboard", "users", "documents", "calendar"].includes(activeView) || !canWriteModule(activeView);
+    ["dashboard", "users", "documents", "calendar", "quote-builder"].includes(activeView) || !canWriteModule(activeView);
   sidebar.classList.remove("is-open");
   document.querySelector("#menu-button").setAttribute("aria-expanded", "false");
 }
@@ -2393,6 +3056,30 @@ content.addEventListener("click", (event) => {
     return;
   }
   if (target.dataset.action === "new") openModal();
+  if (target.dataset.action === "new-quote-draft" && ["admin", "superadmin"].includes(currentRole)) {
+    quoteDraft = createQuoteDraft();
+    render();
+  }
+  if (target.dataset.action === "add-quote-item" && ["admin", "superadmin"].includes(currentRole)) {
+    quoteDraft.items.push(newQuoteItem());
+    render();
+  }
+  if (target.dataset.action === "remove-quote-item" && ["admin", "superadmin"].includes(currentRole)) {
+    quoteDraft.items = quoteDraft.items.filter((item) => item.id !== target.dataset.quoteItemId);
+    render();
+  }
+  if (target.dataset.action === "import-quote-excel" && ["admin", "superadmin"].includes(currentRole)) {
+    document.querySelector("#quote-excel-file")?.click();
+  }
+  if (target.dataset.action === "download-quote-template") void downloadQuoteExcelTemplate();
+  if (target.dataset.action === "upload-quote-qr" && ["admin", "superadmin"].includes(currentRole)) {
+    document.querySelector("#quote-qr-file")?.click();
+  }
+  if (target.dataset.action === "remove-quote-qr" && ["admin", "superadmin"].includes(currentRole)) {
+    quoteDraft.qrImageData = "";
+    render();
+  }
+  if (target.dataset.action === "print-quote") printQuoteAsPdf();
   if (target.dataset.action === "refresh-access-requests") void loadAccessRequests();
   if (target.dataset.action === "refresh-access-users") void loadAccessUsers();
   if (target.dataset.action === "delete-auth-user") void deleteFirebaseAuthUser(target);
@@ -2492,6 +3179,22 @@ content.addEventListener("input", (event) => {
     const search = document.querySelector("#local-product-search");
     search?.focus();
     search?.setSelectionRange(cursor, cursor);
+  } else if (event.target.matches("[data-quote-field]") && quoteDraft) {
+    const field = event.target.dataset.quoteField;
+    quoteDraft[field] = event.target.value;
+    if (field === "terms") quoteDraft.termsCustomized = true;
+    if (field === "advancePercent" && !quoteDraft.termsCustomized) {
+      quoteDraft.terms = quoteDefaultTerms(event.target.value);
+      const termsField = content.querySelector('[data-quote-field="terms"]');
+      if (termsField) termsField.value = quoteDraft.terms;
+    }
+    updateQuotePreview();
+  } else if (event.target.matches("[data-quote-item-field]") && quoteDraft) {
+    const item = quoteDraft.items.find((row) => row.id === event.target.dataset.quoteItemId);
+    if (item) {
+      item[event.target.dataset.quoteItemField] = event.target.value;
+      updateQuotePreview();
+    }
   } else if (event.target.matches("[data-product-field]")) {
     const card = event.target.closest("[data-review-card]");
     if (card && productReviewState) {
@@ -2515,7 +3218,22 @@ content.addEventListener("input", (event) => {
 });
 
 content.addEventListener("change", (event) => {
-  if (event.target.id === "access-user-status-filter") {
+  if (event.target.id === "quote-excel-file") {
+    const [file] = event.target.files;
+    if (file) void importQuoteExcel(file);
+    event.target.value = "";
+  } else if (event.target.id === "quote-qr-file") {
+    const [file] = event.target.files;
+    if (file) {
+      void loadQuoteQrImage(file)
+        .then(() => {
+          render();
+          notify("Agregué el QR a la proforma.");
+        })
+        .catch((error) => notify(`No se pudo agregar el QR: ${error.message}`, true));
+    }
+    event.target.value = "";
+  } else if (event.target.id === "access-user-status-filter") {
     accessUsersStatusFilter = event.target.value;
     render();
   } else if (event.target.id === "client-status-filter") {

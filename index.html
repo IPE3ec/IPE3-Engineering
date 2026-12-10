@@ -14,7 +14,7 @@
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./assets/alma-icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="./assets/alma-192.png">
-    <link rel="stylesheet" href="./styles.css?v=37">
+    <link rel="stylesheet" href="./styles.css?v=41">
   </head>
   <body>
     <main class="auth-gate" id="auth-gate">
@@ -93,6 +93,7 @@
           <button class="nav-item" data-view="calendar" type="button"><span class="nav-icon">▦</span> Calendario</button>
           <button class="nav-item" data-view="clients" type="button"><span class="nav-icon">◉</span> Clientes</button>
           <button class="nav-item" data-view="quotes" type="button"><span class="nav-icon">▤</span> Cotizaciones</button>
+          <button class="nav-item" data-view="quote-builder" type="button"><span class="nav-icon">▤</span> Cotizador</button>
           <button class="nav-item" data-view="projects" type="button"><span class="nav-icon">▦</span> Proyectos</button>
           <button class="nav-item" data-view="tasks" type="button"><span class="nav-icon">✓</span> Actividades</button>
           <button class="nav-item" data-view="expenses" type="button"><span class="nav-icon">$</span> Gastos</button>
@@ -245,7 +246,8 @@
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div id="quote-print-root" hidden aria-hidden="true"></div>
     <script src="./config.js?v=35"></script>
-    <script src="./app.js?v=37" defer></script>
+    <script src="./app.js?v=43" defer></script>
   </body>
 </html>

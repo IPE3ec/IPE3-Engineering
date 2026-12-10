@@ -66,6 +66,14 @@ python3 server.py
 
 Abre `http://127.0.0.1:8765`. Una vez configurado el backend y Firebase, ingresa con una cuenta autorizada. Para instalar la interfaz en Android, publícala en un hosting HTTPS y añade ese dominio a Firebase.
 
+## Cotizador de proformas (administración)
+
+Versión del módulo: **v1.0.0** (`cotizador-v1.0.0` en GitHub).
+
+En **Cotizador**, los perfiles administrador y superadministrador pueden completar una proforma desde cero o usar **Plantilla Excel** y **Cargar Excel**. La plantilla contiene las hojas `Datos` (campo y valor) y `Detalle` (cantidad, equipo/servicio, detalle del mantenimiento y precio unitario con IVA incluido). También se reconocen encabezados comunes como `Producto`, `Descripción`, `Cantidad`, `Precio unitario`, `Valor` y `Total`; si solo se importa un total de línea, se calcula el precio unitario a partir de la cantidad. Revisa y corrige la información y los importes antes de generar la proforma.
+
+El archivo Excel se lee localmente en el navegador; no se envía al Apps Script ni se almacena en el servidor. El lector se carga desde SheetJS cuando se usa por primera vez y requiere conexión a internet. Los datos bancarios y la imagen QR son opcionales y solo forman parte de la proforma abierta en esa sesión; no se guardan automáticamente. **Generar PDF** abre el diálogo de impresión del navegador: elige **Guardar como PDF** y tamaño de papel **A4**. El PDF no se envía automáticamente por correo ni se guarda en ALMA. La plantilla admite archivos de hasta 10 MB y 150 filas de equipos o servicios.
+
 ## Documentos locales
 
 El catálogo usa `ALMA_COMPANY_ROOT` para localizar la carpeta local de IPE3. Define la variable antes de iniciar el servidor:
