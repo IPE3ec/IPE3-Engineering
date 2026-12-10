@@ -6,6 +6,6 @@ window.ALMA_CONFIG = {
     projectId: "ipe3-engineering",
     appId: "1:129279334551:web:6134ef665ac21636f671d2",
     messagingSenderId: "129279334551",
-    vapidKey: ""
+    vapidKey: "BEwY1xcU9E0z7wG7L95XMjhhg-eaHt-lTSIkvDL1qiyzPidJXp6EylNFbw7Bp7SQr9NuK1JY4sdpN4FREAaF_UQ"
   }
 };

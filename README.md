@@ -60,6 +60,16 @@ El modo sin conexión conserva la interfaz, pero iniciar sesión, sincronizar co
 
 En navegadores y dispositivos compatibles, los avisos sin leer también se reflejan como distintivo numérico en el icono de la PWA. La disponibilidad y presentación dependen del sistema operativo y del lanzador; el contador dentro de la campana sigue disponible en la aplicación.
 
+## Desarrollo y licencias de aplicaciones
+
+La pestaña **Desarrollo** solo está disponible para el superadministrador. Presenta **IPE3 Control Óptico** y los planes anuales; permite registrar clientes, precio acordado, vigencia, estado de licencia y estado de pago en la hoja `ALMA_Desarrollo`. Es un registro administrativo: no procesa cobros automáticamente.
+
+- **Básico / Emprendedor:** $240–$300 USD al año.
+- **Profesional / Estándar:** $380–$480 USD al año.
+- **Multi-Sucursal / Clínica:** desde $650 USD al año.
+
+El backend de Apps Script debe actualizarse con `google-apps-script/Management.gs` o con el `Code.gs` combinado antes de usar la pestaña en producción. La validación del servidor limita el módulo y las operaciones de licencias al superadministrador y valida el precio dentro del rango del plan.
+
 El enlace anterior `login.html` redirige a la entrada actual (`index.html`).
 
 ## Ejecutar en la computadora

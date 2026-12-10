@@ -1,3 +1,31 @@
+const DEVELOPMENT_PLANS = [
+  {
+    label: "Básico / Emprendedor",
+    price: "$240–$300 USD / año",
+    min: 240,
+    max: 300,
+    ideal: "Ópticas independientes pequeñas o consultorios recién abiertos (1 sucursal, 1 o 2 usuarios).",
+    includes: ["Panel operativo", "Gestión de pedidos", "Registro de pacientes y recetas", "Control básico de tienda"],
+  },
+  {
+    label: "Profesional / Estándar",
+    recommended: true,
+    price: "$380–$480 USD / año",
+    min: 380,
+    max: 480,
+    ideal: "Ópticas establecidas con flujo constante de clientes.",
+    includes: ["Todo lo del plan Básico", "Módulo completo de Finanzas", "Dashboard con métricas avanzadas", "Roles Administrador, Finanzas y Operativo", "Notificaciones y soporte prioritario por WhatsApp"],
+  },
+  {
+    label: "Multi-Sucursal / Clínica",
+    price: "$650–$850+ USD / año",
+    min: 650,
+    max: null,
+    ideal: "Ópticas con varias sucursales o que incluyen laboratorio propio.",
+    includes: ["Múltiples puntos de venta", "Usuarios ilimitados", "Reportes consolidados", "Personalización adicional"],
+  },
+];
+
 const MODULES = {
   clients: {
     label: "Clientes",
@@ -153,6 +181,35 @@ const MODULES = {
       { key: "distributorPrice", label: "Distribuidor", currency: true },
       { key: "salePrice", label: "Venta antes de IVA", currency: true }
     ]
+  },
+  development: {
+    label: "Desarrollo",
+    singular: "licencia anual",
+    description: "Administra las aplicaciones desarrolladas y el seguimiento comercial de sus licencias anuales.",
+    icon: "⌘",
+    fields: [
+      { key: "application", label: "Aplicación", required: true, default: "IPE3 Control Óptico" },
+      { key: "customer", label: "Cliente / óptica", required: true },
+      { key: "contactName", label: "Persona de contacto" },
+      { key: "email", label: "Correo electrónico", type: "email" },
+      { key: "phone", label: "Teléfono", type: "tel" },
+      { key: "plan", label: "Plan anual", type: "select", options: DEVELOPMENT_PLANS.map((plan) => plan.label), required: true },
+      { key: "annualPrice", label: "Precio anual (USD)", type: "number", min: "240", step: "0.01", required: true },
+      { key: "startDate", label: "Inicio de vigencia", type: "date" },
+      { key: "endDate", label: "Fin de vigencia", type: "date" },
+      { key: "status", label: "Estado de licencia", type: "select", options: ["Prospecto", "Pendiente de pago", "Activa", "Vencida", "Cancelada"], required: true, default: "Prospecto" },
+      { key: "paymentStatus", label: "Estado de pago", type: "select", options: ["Pendiente", "Pagado"], required: true, default: "Pendiente" },
+      { key: "notes", label: "Notas", type: "textarea", full: true }
+    ],
+    columns: [
+      { key: "customer", label: "Cliente / óptica", primary: true, sub: "application" },
+      { key: "plan", label: "Plan" },
+      { key: "annualPrice", label: "Anualidad", currency: true },
+      { key: "startDate", label: "Inicio" },
+      { key: "endDate", label: "Vence" },
+      { key: "status", label: "Licencia", badge: true },
+      { key: "paymentStatus", label: "Pago", badge: true }
+    ]
   }
 };
 
@@ -166,7 +223,7 @@ const NAV_LABELS = {
   ...Object.fromEntries(Object.entries(MODULES).map(([key, value]) => [key, value.label]))
 };
 const ROLE_VIEWS = {
-  superadmin: ["dashboard", "users", "calendar", "documents", "clients", "quotes", "quote-builder", "projects", "tasks", "expenses", "equipment", "products"],
+  superadmin: ["dashboard", "users", "calendar", "documents", "clients", "quotes", "quote-builder", "projects", "tasks", "expenses", "equipment", "products", "development"],
   admin: ["dashboard", "calendar", "documents", "clients", "quotes", "quote-builder", "projects", "tasks", "expenses", "equipment", "products"],
   tecnico: ["dashboard", "calendar", "projects", "tasks", "equipment"],
   usuario: ["dashboard", "quotes"],
@@ -429,9 +486,10 @@ function isAuthConfigurationReady() {
 }
 
 function normalizeRemoteData(records) {
-  const requiredModules = Object.keys(MODULES).filter((key) => key !== "products");
+  const requiredModules = Object.keys(MODULES).filter((key) => !["products", "development"].includes(key));
   if (!records || requiredModules.some((key) => !Array.isArray(records[key])) ||
-      (records.products != null && !Array.isArray(records.products))) {
+      (records.products != null && !Array.isArray(records.products)) ||
+      (records.development != null && !Array.isArray(records.development))) {
     throw new Error("Apps Script devolvió datos incompletos para los módulos de NUKLEO360.");
   }
   return Object.fromEntries(Object.keys(MODULES).map((key) => [key, records[key] || []]));
@@ -456,13 +514,15 @@ async function offerLegacyBrowserMigration() {
     notify("Los datos locales de la versión anterior no tienen un formato válido.", true);
     return;
   }
-  const requiredModules = Object.keys(MODULES).filter((key) => key !== "products");
+  const requiredModules = Object.keys(MODULES).filter((key) => !["products", "development"].includes(key));
   if (!previous || requiredModules.some((key) => !Array.isArray(previous[key])) ||
-      (previous.products != null && !Array.isArray(previous.products))) {
+      (previous.products != null && !Array.isArray(previous.products)) ||
+      (previous.development != null && !Array.isArray(previous.development))) {
     notify("Los datos locales de la versión anterior están incompletos; no se modificaron.", true);
     return;
   }
   previous.products = previous.products || [];
+  previous.development = previous.development || [];
   const count = Object.keys(MODULES).reduce((total, key) => total + previous[key].length, 0);
   if (!count) return;
   if (count > 1000) {
@@ -1834,6 +1894,30 @@ function renderModule(key, query = "") {
       </table>
     </div>
     `;
+}
+
+function renderDevelopment(query = "") {
+  const plans = DEVELOPMENT_PLANS.map((plan) => `
+    <article class="development-plan">
+      <p class="eyebrow">${escapeHtml(plan.label)}</p>
+      ${plan.recommended ? '<span class="development-recommended">Más recomendado</span>' : ""}
+      <h3>${escapeHtml(plan.price)}</h3>
+      <p>${escapeHtml(plan.ideal)}</p>
+      <ul>${plan.includes.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+    </article>
+  `).join("");
+  return `
+    <section class="development-product">
+      <div>
+        <p class="eyebrow">PRIMERA APLICACIÓN DESARROLLADA</p>
+        <h2>IPE3 Control Óptico</h2>
+        <p>Software de gestión para ópticas, con licenciamiento anual por plan.</p>
+      </div>
+      <a class="button button-quiet" href="https://github.com/IPE3ec/IPE3-Control_Optico" target="_blank" rel="noopener noreferrer">Ver repositorio</a>
+    </section>
+    <section class="development-plans" aria-label="Planes anuales de Control Óptico">${plans}</section>
+    ${renderModule("development", query)}
+  `;
 }
 
 const DEFAULT_QUOTE_TERMS = [
@@ -3453,6 +3537,8 @@ function render(query = "") {
       ? renderDocuments()
     : activeView === "quote-builder"
       ? renderQuoteBuilder()
+      : activeView === "development"
+        ? renderDevelopment(query)
       : renderModule(activeView, query);
   document.querySelector("#add-button").hidden =
     ["dashboard", "users", "documents", "calendar", "quote-builder"].includes(activeView) || !canWriteModule(activeView);
@@ -3479,6 +3565,7 @@ function openModal(record = null) {
   formFields.innerHTML = visibleFields.map((field) => {
     const id = `field-${field.key}`;
     const value = record?.[field.key] ??
+      field.default ??
       (currentRole === "usuario" && field.key === "client" ? currentUser?.displayName || "" :
         field.type === "date" && field.key === "date" ? new Date().toISOString().slice(0, 10) : "");
     let control;
@@ -3506,6 +3593,25 @@ function closeModal() {
 
 function newId() {
   return typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function validateDevelopmentLicense(record) {
+  const plan = DEVELOPMENT_PLANS.find((item) => item.label === record.plan);
+  const annualPrice = Number(record.annualPrice);
+  if (!plan) throw new Error("Selecciona un plan anual válido.");
+  if (!Number.isFinite(annualPrice) || annualPrice < plan.min || (plan.max != null && annualPrice > plan.max)) {
+    const range = plan.max == null ? `desde $${plan.min}` : `entre $${plan.min} y $${plan.max}`;
+    throw new Error(`El precio del plan ${plan.label} debe estar ${range} USD al año.`);
+  }
+  if (record.endDate && (!record.startDate || record.endDate <= record.startDate)) {
+    throw new Error("La fecha de vencimiento debe ser posterior al inicio de vigencia.");
+  }
+  if (record.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(record.email)) {
+    throw new Error("Escribe un correo electrónico válido para el cliente.");
+  }
+  if (record.status === "Activa" && (!record.startDate || !record.endDate)) {
+    throw new Error("Una licencia activa necesita fechas de inicio y vencimiento.");
+  }
 }
 
 function animateRecordRow(recordId, className) {
@@ -3544,6 +3650,7 @@ async function handleSubmit(event) {
     if (moduleKey === "products") {
       record.salePrice = Math.round(Number(record.distributorPrice) * 1.3 * 100) / 100;
     }
+    if (moduleKey === "development") validateDevelopmentLicense(record);
     const result = await managementRequest("upsert", { module: moduleKey, record });
     const savedRecord = result.record || {
       ...record,

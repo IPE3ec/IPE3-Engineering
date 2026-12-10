@@ -141,6 +141,37 @@ class SecurityCorrectionsTests(unittest.TestCase):
         self.assertIn("navigator.clearAppBadge()", app)
         self.assertIn("syncNotificationAppBadge();", app)
 
+    def test_development_licenses_are_superadmin_only_and_price_checked(self):
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        index = (ROOT / "index.html").read_text(encoding="utf-8")
+        role_view_lines = app.split("const ROLE_VIEWS =", 1)[1].split("const ROLE_LABELS", 1)[0].splitlines()
+        role_views = {
+            line.strip().split(":", 1)[0]: line
+            for line in role_view_lines
+            if ":" in line
+        }
+        self.assertIn('"development"', role_views["superadmin"])
+        self.assertNotIn('"development"', role_views["admin"])
+        self.assertIn("function renderDevelopment(query = \"\")", app)
+        self.assertIn("IPE3 Control Óptico", app)
+        self.assertIn("IPE3-Control_Optico", app)
+        self.assertIn('data-view="development"', index)
+        for plan_price in ("min: 240", "max: 300", "min: 380", "max: 480", "min: 650", "max: null"):
+            self.assertIn(plan_price, app)
+        for path in (
+            ROOT / "google-apps-script" / "Management.gs",
+            ROOT / "google-apps-script" / "Code.gs",
+        ):
+            code = path.read_text(encoding="utf-8")
+            self.assertIn('development: "ALMA_Desarrollo"', code)
+            self.assertIn('if (data.module === "development") requireAlmaSuperadmin_(identity);', code)
+            self.assertIn("El precio anual no corresponde al rango del plan seleccionado.", code)
+            self.assertIn("Escribe un correo electrónico válido para el cliente.", code)
+            self.assertIn("if (module === \"development\")", code)
+            self.assertIn("Object.assign({}, records, { development: [] })", code)
+            self.assertIn("Object.assign({}, data.records, { development: getAlmaManagementRecords_().development || [] })", code)
+            self.assertNotIn("records: getAlmaManagementRecords_()", code)
+
     def test_superadmin_role_previews_use_demo_data_and_keep_permissions_separate(self):
         app = (ROOT / "app.js").read_text(encoding="utf-8")
         self.assertIn('if (!isRolePreview && currentRole === "superadmin" && dashboardPreviewRole) return renderDashboardRolePreview();', app)

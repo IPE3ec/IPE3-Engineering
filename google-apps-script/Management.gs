@@ -4,6 +4,7 @@ const ALMA_MANAGEMENT_SHEETS = {
   tasks: "ALMA_Actividades",
   expenses: "ALMA_Gastos",
   equipment: "ALMA_Equipos",
+  development: "ALMA_Desarrollo",
 };
 
 const ALMA_MANAGEMENT_FIELDS = {
@@ -38,6 +39,16 @@ const ALMA_MANAGEMENT_FIELDS = {
     text: { name: 240, serial: 120, location: 180, assignedTo: 180, lastMaintenance: 10, status: 40, notes: 4000 },
     required: ["name", "status"],
     enums: { status: ["Disponible", "En uso", "En mantenimiento", "Fuera de servicio"] },
+  },
+  development: {
+    text: { application: 180, customer: 180, contactName: 180, email: 254, phone: 60, plan: 80, startDate: 10, endDate: 10, status: 40, paymentStatus: 40, notes: 4000 },
+    required: ["application", "customer", "plan", "annualPrice", "status", "paymentStatus"],
+    enums: {
+      plan: ["Básico / Emprendedor", "Profesional / Estándar", "Multi-Sucursal / Clínica"],
+      status: ["Prospecto", "Pendiente de pago", "Activa", "Vencida", "Cancelada"],
+      paymentStatus: ["Pendiente", "Pagado"],
+    },
+    numbers: { annualPrice: { min: 240, optional: false } },
   },
 };
 
@@ -278,6 +289,17 @@ function getAlmaExistingRecordForNotification_(module, id) {
 
 function dispatchAlmaRecordNotifications_(identity, module, event, previous, record) {
   const actorRole = getAlmaManagementRole_(identity);
+  if (module === "development") {
+    const superadmins = getAlmaManagementSuperadmins_();
+    const license = record || previous || {};
+    return deliverAlmaNotifications_(superadmins, {
+      title: event === "created" ? "Nueva licencia anual" : event === "deleted" ? "Licencia eliminada" : "Licencia actualizada",
+      message: "Se " + (event === "created" ? "registró" : event === "deleted" ? "eliminó" : "actualizó") +
+        " una licencia de " + String(license.application || "una aplicación") + " para " + String(license.customer || "un cliente") + ".",
+      view: "development",
+      recordId: String(license.id || ""),
+    }, identity.email, false, false);
+  }
   const admins = getAlmaManagementSuperadmins_().concat(getAlmaManagementAdminEmails_());
   const moduleLabels = {
     clients: "cliente",
@@ -398,6 +420,7 @@ function handleAlmaManagementRequest_(data) {
   try {
     if (action === "upsert") {
       const role = getAlmaManagementRole_(identity);
+      if (data.module === "development") requireAlmaSuperadmin_(identity);
       if (role === "usuario" && data.module !== "quotes") throw new Error("Los usuarios solo pueden solicitar o actualizar cotizaciones propias.");
       if (role === "tecnico" && ["projects", "tasks", "equipment"].indexOf(data.module) < 0) throw new Error("El perfil técnico no puede modificar este módulo.");
       const record = normalizeAlmaManagementRecord_(data.module, data.record);
@@ -426,6 +449,7 @@ function handleAlmaManagementRequest_(data) {
     }
     if (action === "delete") {
       const role = getAlmaManagementRole_(identity);
+      if (data.module === "development") requireAlmaSuperadmin_(identity);
       if (role === "usuario") throw new Error("Los usuarios clientes no pueden eliminar cotizaciones.");
       if (role === "tecnico" && ["projects", "tasks", "equipment"].indexOf(data.module) < 0) throw new Error("El perfil técnico no puede eliminar este módulo.");
       const previous = getAlmaExistingRecordForNotification_(data.module, String(data.id || ""));
@@ -456,13 +480,17 @@ function handleAlmaManagementRequest_(data) {
       return {
         success: true,
         imported: imported,
-        records: getAlmaManagementRecords_(),
+        records: getAlmaRoleScopedRecords_(getAlmaManagementRole_(identity), identity),
         notificationErrors: delivery.errors,
       };
     }
     if (action === "restore") {
-      if (["usuario", "tecnico"].indexOf(getAlmaManagementRole_(identity)) >= 0) throw new Error("Este perfil no puede restaurar respaldos.");
-      restoreAlmaManagementRecords_(data.records);
+      const role = getAlmaManagementRole_(identity);
+      if (["usuario", "tecnico"].indexOf(role) >= 0) throw new Error("Este perfil no puede restaurar respaldos.");
+      const records = role === "superadmin"
+        ? data.records
+        : Object.assign({}, data.records, { development: getAlmaManagementRecords_().development || [] });
+      restoreAlmaManagementRecords_(records);
       logAlmaManagementAction_(identity, action, "all", "");
       lock.releaseLock();
       locked = false;
@@ -472,7 +500,11 @@ function handleAlmaManagementRequest_(data) {
         "Se restauró un respaldo de datos en NUKLEO360.",
         "dashboard"
       );
-      return { success: true, records: getAlmaManagementRecords_(), notificationErrors: delivery.errors };
+      return {
+        success: true,
+        records: getAlmaRoleScopedRecords_(getAlmaManagementRole_(identity), identity),
+        notificationErrors: delivery.errors,
+      };
     }
     throw new Error("Acción de gestión no válida.");
   } finally {
@@ -616,8 +648,9 @@ function revokeAlmaAccessForFirebaseDeletion_(identity, email) {
 
 function getAlmaRoleScopedRecords_(role, identity) {
   const records = getAlmaManagementRecords_();
-  if (role === "superadmin" || role === "admin") return records;
-  if (role === "tecnico") return { projects: records.projects || [], tasks: records.tasks || [], equipment: records.equipment || [], quotes: [], clients: [], expenses: [], products: [] };
+  if (role === "superadmin") return records;
+  if (role === "admin") return Object.assign({}, records, { development: [] });
+  if (role === "tecnico") return { projects: records.projects || [], tasks: records.tasks || [], equipment: records.equipment || [], quotes: [], clients: [], expenses: [], products: [], development: [] };
   if (role === "usuario") return {
     quotes: (records.quotes || []).filter(function (quote) {
       return String(quote.ownerEmail || "").trim().toLowerCase() === identity.email;
@@ -628,6 +661,7 @@ function getAlmaRoleScopedRecords_(role, identity) {
     clients: [],
     expenses: [],
     products: [],
+    development: [],
   };
   return {};
 }
@@ -988,7 +1022,7 @@ function normalizeAlmaManagementRecord_(module, input) {
     }
     const value = String(input[key]).trim();
     if (value.length > allowed[key]) throw new Error("El campo " + key + " excede el largo permitido.");
-    if (["startDate", "dueDate", "date", "lastMaintenance", "registrationDate"].indexOf(key) >= 0 && value &&
+    if (["startDate", "endDate", "dueDate", "date", "lastMaintenance", "registrationDate"].indexOf(key) >= 0 && value &&
         !isValidAlmaManagementDate_(value)) {
       throw new Error("La fecha " + key + " no es válida.");
     }
@@ -1008,6 +1042,26 @@ function normalizeAlmaManagementRecord_(module, input) {
       throw new Error("El valor de " + key + " no está permitido.");
     }
   });
+  if (module === "development") {
+    const ranges = {
+      "Básico / Emprendedor": { min: 240, max: 300 },
+      "Profesional / Estándar": { min: 380, max: 480 },
+      "Multi-Sucursal / Clínica": { min: 650 },
+    };
+    const range = ranges[record.plan];
+    if (!range || record.annualPrice < range.min || (range.max != null && record.annualPrice > range.max)) {
+      throw new Error("El precio anual no corresponde al rango del plan seleccionado.");
+    }
+    if (record.endDate && (!record.startDate || record.endDate <= record.startDate)) {
+      throw new Error("La fecha de vencimiento debe ser posterior al inicio de vigencia.");
+    }
+    if (record.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(record.email)) {
+      throw new Error("Escribe un correo electrónico válido para el cliente.");
+    }
+    if (record.status === "Activa" && (!record.startDate || !record.endDate)) {
+      throw new Error("Una licencia activa necesita fechas de inicio y vencimiento.");
+    }
+  }
   if (module === "quotes") record.code = record.code || record.id;
   record.createdAt = record.createdAt || new Date().toISOString();
   record.updatedAt = new Date().toISOString();
@@ -1165,13 +1219,15 @@ function restoreAlmaManagementRecords_(records) {
     throw new Error("El archivo de respaldo no contiene registros válidos.");
   }
   const modules = Object.keys(ALMA_MANAGEMENT_FIELDS);
-  if (modules.some(function (module) { return !Array.isArray(records[module]); })) {
+  if (modules.some(function (module) {
+    return module === "development" ? records[module] != null && !Array.isArray(records[module]) : !Array.isArray(records[module]);
+  })) {
     throw new Error("El respaldo no contiene todos los módulos de NUKLEO360.");
   }
-  const total = modules.reduce(function (sum, module) { return sum + records[module].length; }, 0);
+  const total = modules.reduce(function (sum, module) { return sum + (records[module] || []).length; }, 0);
   if (total > 1000) throw new Error("El respaldo supera el límite de 1.000 registros.");
   modules.forEach(function (module) {
-    const normalized = records[module].map(function (input) {
+    const normalized = (records[module] || []).map(function (input) {
       return normalizeAlmaManagementRecord_(module, input);
     });
     if (normalized.length) batchUpsertAlmaManagementRecords_(module, normalized);
