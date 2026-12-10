@@ -81,6 +81,15 @@ class SecurityCorrectionsTests(unittest.TestCase):
         self.assertIn('data-view="users"', index)
         self.assertIn('["Aprobada", "Pendiente", "Rechazada", "Sin acceso"]', app)
 
+    def test_pending_access_requests_appear_before_admin_dashboard_metrics(self):
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        dashboard = app.split("function renderDashboard()", 1)[1].split("function renderClientRewardsPanel()", 1)[0]
+        panel = '${["superadmin", "admin"].includes(currentRole) ? renderAccessRequestsPanel() : ""}'
+        self.assertIn(panel, dashboard)
+        self.assertLess(dashboard.index(panel), dashboard.index('<section class="stats-grid dashboard-kpis"'))
+        self.assertIn('accessRequestsLoading ? "…" : accessRequests.length', app)
+        self.assertIn("requestSequence === accessRequestsRequestSequence && currentUser?.uid === userUid", app)
+
     def test_access_decisions_send_email_and_report_delivery_failures(self):
         app = (ROOT / "app.js").read_text(encoding="utf-8")
         for path in (

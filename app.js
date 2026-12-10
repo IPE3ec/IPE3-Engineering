@@ -296,6 +296,7 @@ let legacyMigrationPrompted = false;
 let accessRequests = [];
 let accessRequestsLoading = false;
 let accessRequestsError = "";
+let accessRequestsRequestSequence = 0;
 let accessUsers = [];
 let accessUsersLoading = false;
 let accessUsersError = "";
@@ -799,17 +800,26 @@ async function markAllNotificationsRead() {
 }
 
 async function loadAccessRequests() {
+  if (!currentUser || !["superadmin", "admin"].includes(currentRole)) return;
+  const userUid = currentUser.uid;
+  const requestSequence = ++accessRequestsRequestSequence;
   accessRequestsLoading = true;
   accessRequestsError = "";
   if (activeView === "dashboard") render();
   try {
     const result = await managementRequest("listAccessRequests");
-    accessRequests = Array.isArray(result.requests) ? result.requests : [];
+    if (requestSequence === accessRequestsRequestSequence && currentUser?.uid === userUid) {
+      accessRequests = Array.isArray(result.requests) ? result.requests : [];
+    }
   } catch (error) {
-    accessRequestsError = error.message || "No se pudieron cargar las solicitudes.";
+    if (requestSequence === accessRequestsRequestSequence && currentUser?.uid === userUid) {
+      accessRequestsError = error.message || "No se pudieron cargar las solicitudes.";
+    }
   } finally {
-    accessRequestsLoading = false;
-    if (activeView === "dashboard") render();
+    if (requestSequence === accessRequestsRequestSequence && currentUser?.uid === userUid) {
+      accessRequestsLoading = false;
+      if (activeView === "dashboard") render();
+    }
   }
 }
 
@@ -967,6 +977,10 @@ async function handleAuthenticatedUser(user) {
   if (currentUser?.uid !== user?.uid) {
     stopNotificationPolling();
     pushActivatedForCurrentPage = false;
+    accessRequestsRequestSequence += 1;
+    accessRequests = [];
+    accessRequestsLoading = false;
+    accessRequestsError = "";
     quoteSettingsRequestSequence += 1;
     quoteSettingsLoading = false;
     quoteSettingsLoaded = false;
@@ -1029,6 +1043,7 @@ async function handleAuthenticatedUser(user) {
     const result = await managementRequest("bootstrap");
     if (!currentUser || currentUser.uid !== user.uid) return;
     currentRole = result.role || currentRole;
+    accessRequestsLoading = ["superadmin", "admin"].includes(currentRole);
     data = normalizeRemoteData(result.records);
     applyRoleNavigation();
     const requestedView = new URLSearchParams(location.search).get("almaView");
@@ -1208,7 +1223,7 @@ function renderAccessRequestsPanel() {
   return `
     <section class="panel access-requests-panel">
       <div class="panel-heading">
-        <div><h2>Solicitudes de acceso</h2><p>${currentRole === "superadmin" ? "Asigna a cada persona el perfil de cliente, técnico o administrador que corresponda." : "Asigna perfiles de cliente o técnico; solo el superadministrador puede asignar perfiles administrativos."}</p></div>
+        <div><h2>Solicitudes pendientes <span class="access-request-count">${accessRequestsLoading ? "…" : accessRequests.length}</span></h2><p>${currentRole === "superadmin" ? "Revisa primero estas solicitudes y asigna el perfil que corresponda." : "Revisa estas solicitudes pendientes y asigna perfiles de cliente o técnico."}</p></div>
         <button class="text-button" data-action="refresh-access-requests" type="button">Actualizar</button>
       </div>
       <div class="access-request-body">${body}</div>
@@ -1310,6 +1325,7 @@ function renderDashboard() {
       <div><p class="eyebrow">PANEL DE ADMINISTRADOR</p><h1>Resumen operativo</h1><p>Indicadores de cotizaciones, proyectos, actividades, gastos e inventario.</p></div>
       <button class="button button-primary" data-action="new" type="button"><span aria-hidden="true">+</span> Crear registro</button>
     </div>
+    ${["superadmin", "admin"].includes(currentRole) ? renderAccessRequestsPanel() : ""}
     <section class="stats-grid dashboard-kpis" aria-label="Indicadores generales">
       <article class="stat-card"><div class="stat-top"><span>Clientes</span><span class="stat-icon">◉</span></div><strong class="stat-value">${data.clients.length}</strong><span class="stat-hint">registrados</span></article>
       <article class="stat-card"><div class="stat-top"><span>Cotizaciones</span><span class="stat-icon">▤</span></div><strong class="stat-value">${data.quotes.length}</strong><span class="stat-hint">${escapeHtml(currency(amountTotal(data.quotes)))} cotizados</span></article>
@@ -1374,8 +1390,7 @@ function renderDashboard() {
           ${activity.length ? activity.map((item) => `<button class="activity-row" data-view="${escapeHtml(item.key)}" type="button"><span class="activity-main"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.label)}</small></span><span class="activity-meta">${dateLabel(item.date?.slice(0, 10))}</span></button>`).join("") : `<div class="empty-state"><strong>Aún no hay registros</strong>Empieza creando un cliente, una cotización o un proyecto.</div>`}
         </div>
       </section>
-    </div>
-    ${["superadmin", "admin"].includes(currentRole) ? renderAccessRequestsPanel() : ""}`;
+    </div>`;
 }
 
 function renderClientRewardsPanel() {
