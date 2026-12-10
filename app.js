@@ -353,6 +353,7 @@ let notificationInitialLoadComplete = false;
 let notificationRefreshQueued = false;
 let notificationSoundEnabled = false;
 let notificationAudioContext = null;
+let notificationAnnouncementPending = false;
 let pushRegistrationError = "";
 let firebaseModules = null;
 let legacyMigrationPrompted = false;
@@ -422,6 +423,32 @@ function playNotificationSound() {
   oscillator.stop(start + 0.34);
 }
 
+function announcePendingNotificationCount() {
+  if (!notificationSoundEnabled || !notificationAnnouncementPending ||
+      typeof window.speechSynthesis === "undefined" ||
+      typeof window.SpeechSynthesisUtterance !== "function") return;
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+
+  const message = notificationUnreadCount === 0
+    ? "No tienes notificaciones pendientes."
+    : notificationUnreadCount === 1
+      ? "Tienes 1 notificación pendiente."
+      : `Tienes ${notificationUnreadCount} notificaciones pendientes.`;
+  const utterance = new window.SpeechSynthesisUtterance(message);
+  utterance.lang = "es-EC";
+  utterance.onstart = () => {
+    notificationAnnouncementPending = false;
+  };
+  utterance.onerror = (event) => {
+    notificationAnnouncementPending = true;
+    if (event.error !== "not-allowed" && event.error !== "canceled") {
+      console.error("NUKLEO360: no se pudo leer en voz alta el contador de notificaciones.", event.error);
+    }
+  };
+  window.speechSynthesis.speak(utterance);
+  notificationAnnouncementPending = false;
+}
+
 async function toggleNotificationSound() {
   if (notificationSoundEnabled) {
     notificationSoundEnabled = false;
@@ -436,14 +463,17 @@ async function toggleNotificationSound() {
   notificationSoundEnabled = true;
   saveNotificationSoundPreference(true);
   playNotificationSound();
+  announcePendingNotificationCount();
   renderNotificationCenter();
 }
 
 function unlockSavedNotificationSound() {
   if (!notificationSoundEnabled) return;
   const context = getNotificationAudioContext();
-  if (!context || context.state === "running") return;
-  context.resume().catch((error) => console.error("NUKLEO360: no se pudo habilitar el audio tras la interacción.", error));
+  if (context && context.state !== "running") {
+    context.resume().catch((error) => console.error("NUKLEO360: no se pudo habilitar el audio tras la interacción.", error));
+  }
+  announcePendingNotificationCount();
 }
 
 function setAuthStatus(message, isError = false) {
@@ -735,13 +765,13 @@ function renderNotificationCenter() {
   markAllButton.disabled = notificationUnreadCount === 0 || notificationLoading;
   if (soundButton) {
     soundButton.hidden = !currentUser;
-    soundButton.textContent = notificationSoundEnabled ? "Desactivar sonido" : "Activar sonido";
+    soundButton.textContent = notificationSoundEnabled ? "Desactivar sonido y voz" : "Activar sonido y voz";
     soundButton.setAttribute("aria-pressed", String(notificationSoundEnabled));
   }
   if (soundStatus) {
     soundStatus.textContent = notificationSoundEnabled
-      ? "Sonido activado para la PWA abierta. Con la app en segundo plano, el sonido depende de los ajustes del teléfono."
-      : "Activa el sonido una vez en este dispositivo. El sonido push en segundo plano depende del volumen y los ajustes del teléfono.";
+      ? "Sonido y lectura del contador activados para la app abierta. En segundo plano, los avisos dependen del permiso y los ajustes del teléfono."
+      : "Activa sonido y voz una vez en este dispositivo. Los avisos en segundo plano dependen del permiso y los ajustes del teléfono.";
   }
   renderPushNotificationControls();
 
@@ -926,6 +956,10 @@ async function loadNotifications(showError = false) {
     notificationUnreadCount = Number(result.unreadCount);
     notificationInitialLoadComplete = true;
     const hasNewUnread = notifications.some((item) => !item.read && !previousIds.has(item.id));
+    if (firstLoad || hasNewUnread) {
+      notificationAnnouncementPending = true;
+      announcePendingNotificationCount();
+    }
     if ((firstLoad && notificationUnreadCount > 0) || hasNewUnread) {
       showNotificationOverlay();
       playNotificationSound();
@@ -955,6 +989,7 @@ function stopNotificationPolling() {
   notificationLoading = false;
   notificationInitialLoadComplete = false;
   notificationRefreshQueued = false;
+  notificationAnnouncementPending = false;
   notificationError = "";
   notifications = [];
   notificationUnreadCount = 0;

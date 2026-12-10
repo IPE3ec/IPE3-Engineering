@@ -141,6 +141,20 @@ class SecurityCorrectionsTests(unittest.TestCase):
         self.assertIn("navigator.clearAppBadge()", app)
         self.assertIn("syncNotificationAppBadge();", app)
 
+    def test_notification_count_is_spoken_after_sound_is_enabled(self):
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        index = (ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertIn("function announcePendingNotificationCount()", app)
+        self.assertIn("window.speechSynthesis.speak(utterance)", app)
+        self.assertIn("notificationAnnouncementPending = true;", app)
+        self.assertIn("announcePendingNotificationCount();", app)
+        self.assertIn("if (firstLoad || hasNewUnread)", app)
+        self.assertIn("navigator.userActivation.hasBeenActive", app)
+        self.assertIn('"No tienes notificaciones pendientes."', app)
+        self.assertIn('"Tienes 1 notificación pendiente."', app)
+        self.assertIn("Tienes ${notificationUnreadCount} notificaciones pendientes.", app)
+        self.assertIn("Activar sonido y voz", index)
+
     def test_development_licenses_are_superadmin_only_and_price_checked(self):
         app = (ROOT / "app.js").read_text(encoding="utf-8")
         index = (ROOT / "index.html").read_text(encoding="utf-8")
