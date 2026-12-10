@@ -120,6 +120,43 @@ class SecurityCorrectionsTests(unittest.TestCase):
         self.assertIn("Nueva solicitud de cotización", code)
         self.assertIn("notifyAlmaAdminOperation_", code)
 
+    def test_password_recovery_uses_individual_firebase_reset_links(self):
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        index = (ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertIn('sendPasswordResetEmail(firebaseAuth, emailInput.value.trim())', app)
+        self.assertIn('id="reset-password"', index)
+        self.assertIn("Si usas Google, continúa con Google.", app)
+        self.assertNotIn("123456789", app)
+
+    def test_firebase_deletion_is_server_authorized_and_preserves_business_data(self):
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        functions = (ROOT / "functions" / "index.js").read_text(encoding="utf-8")
+        rules = (ROOT / "firestore.rules").read_text(encoding="utf-8")
+        self.assertIn('httpsCallable(firebaseFunctions, "deleteAlmaFirebaseUser")', app)
+        self.assertIn("verifyCaller(request, request.data?.idToken)", functions)
+        self.assertIn('callAppsScript("revokeAccessForFirebaseDeletion"', functions)
+        self.assertIn("getAuth().deleteUser(target.uid)", functions)
+        self.assertIn("removeUserPushTokens(target.uid)", functions)
+        self.assertIn("No puedes eliminar tu propia cuenta.", functions)
+        self.assertIn("No se puede eliminar al último superadministrador.", (ROOT / "google-apps-script" / "Code.gs").read_text(encoding="utf-8"))
+        self.assertIn("allow read, write: if false;", rules)
+        self.assertNotIn("deleteAlmaManagementRecord_", functions)
+
+    def test_push_tokens_are_server_only_and_background_notifications_open_the_app(self):
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        functions = (ROOT / "functions" / "index.js").read_text(encoding="utf-8")
+        worker = (ROOT / "service-worker.js").read_text(encoding="utf-8")
+        code = (ROOT / "google-apps-script" / "Code.gs").read_text(encoding="utf-8")
+        self.assertIn("Notification.requestPermission()", app)
+        self.assertIn('httpsCallable(firebaseFunctions, "registerAlmaPushToken")', app)
+        self.assertIn('httpsCallable(firebaseFunctions, "unregisterAlmaPushToken")', app)
+        self.assertIn("crypto.timingSafeEqual", functions)
+        self.assertIn("sendEachForMulticast", functions)
+        self.assertIn('self.addEventListener("push"', worker)
+        self.assertIn('self.addEventListener("notificationclick"', worker)
+        self.assertIn("ALMA_PUSH_SECRET", code)
+        self.assertIn("authorizeAlmaPushNotifications", code)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -45,6 +45,25 @@ function authorizeAlmaEmailNotifications() {
   MailApp.getRemainingDailyQuota();
 }
 
+function authorizeAlmaPushNotifications() {
+  const properties = PropertiesService.getScriptProperties();
+  const endpoint = properties.getProperty("ALMA_PUSH_URL");
+  const secret = properties.getProperty("ALMA_PUSH_SECRET");
+  if (!endpoint || !secret) throw new Error("Configura ALMA_PUSH_URL y ALMA_PUSH_SECRET antes de autorizar los avisos push.");
+  const response = UrlFetchApp.fetch(endpoint, {
+    method: "post",
+    contentType: "application/json",
+    headers: { "X-ALMA-PUSH-SECRET": secret },
+    payload: JSON.stringify({ action: "health" }),
+    muteHttpExceptions: true,
+  });
+  const result = JSON.parse(response.getContentText() || "{}");
+  if (response.getResponseCode() >= 300 || !result.success) {
+    throw new Error("No se pudo validar el servicio push: " + (result.message || response.getResponseCode()));
+  }
+  return "Servicio push autorizado.";
+}
+
 function sendAlmaAccessDecisionEmail_(email, decision, role) {
   const applicationUrl = "https://ipe3ec.github.io/IPE3-Engineering/";
   const approved = decision === "approve";
@@ -64,6 +83,8 @@ function sendAlmaAccessDecisionEmail_(email, decision, role) {
       "",
       "Ingresa a la aplicación: " + applicationUrl,
       "Usa el método de inicio de sesión con el que registraste tu cuenta.",
+      "Si usas Google, elige «Continuar con Google»; Google no crea una contraseña separada para ALMA.",
+      "Si usas correo y contraseña y no la recuerdas, solicita un enlace individual con «¿Olvidaste tu contraseña?» en la pantalla de ingreso.",
       "",
       "Por seguridad, nunca envíes tu contraseña, PIN ni datos biométricos por correo.",
       "IPE3 Engineering",
@@ -157,6 +178,35 @@ function deliverAlmaNotifications_(emails, details, actorEmail, sendEmail, allow
         console.error("ALMA: no se pudo enviar un correo de notificación.", error);
       }
     });
+  }
+  const pushUrl = PropertiesService.getScriptProperties().getProperty("ALMA_PUSH_URL");
+  const pushSecret = PropertiesService.getScriptProperties().getProperty("ALMA_PUSH_SECRET");
+  if (!pushUrl || !pushSecret) {
+    errors.push("Los avisos push no están configurados. Define ALMA_PUSH_URL y ALMA_PUSH_SECRET en Apps Script.");
+  } else {
+    try {
+      const response = UrlFetchApp.fetch(pushUrl, {
+        method: "post",
+        contentType: "application/json",
+        headers: { "X-ALMA-PUSH-SECRET": pushSecret },
+        payload: JSON.stringify({
+          action: "send",
+          recipients: recipients,
+          title: String(details.title || "Actualización de ALMA"),
+          message: String(details.message || "Tienes una actualización en ALMA."),
+          view: String(details.view || "dashboard"),
+          recordId: String(details.recordId || ""),
+        }),
+        muteHttpExceptions: true,
+      });
+      const result = JSON.parse(response.getContentText() || "{}");
+      if (response.getResponseCode() >= 300 || !result.success) {
+        errors.push("No se pudieron enviar los avisos push: " + (result.message || response.getResponseCode()));
+      }
+    } catch (error) {
+      errors.push("No se pudieron enviar los avisos push: " + (error && error.message ? error.message : String(error)));
+      console.error("ALMA: no se pudieron enviar los avisos push.", error);
+    }
   }
   return { inAppCount: errors.some(function (message) { return message.indexOf("No se pudo guardar") === 0; }) ? 0 : recipients.length, emailCount: emailCount, errors: errors };
 }
@@ -330,6 +380,10 @@ function handleAlmaManagementRequest_(data) {
     requireAlmaSuperadmin_(identity);
     return listAlmaAccessUsers_();
   }
+  if (action === "revokeAccessForFirebaseDeletion") {
+    requireAlmaSuperadmin_(identity);
+    return revokeAlmaAccessForFirebaseDeletion_(identity, data.email);
+  }
   if (action === "resolveAccessRequest") {
     requireAlmaManagementAdmin_(identity);
     return resolveAlmaAccessRequest_(identity, data);
@@ -502,6 +556,43 @@ function setAlmaManagementRole_(email, role) {
   else properties.deleteProperty("ALMA_TECHNICIAN_EMAILS");
   if (approved.length) properties.setProperty("ALMA_APPROVED_EMAILS", approved.join(","));
   else properties.deleteProperty("ALMA_APPROVED_EMAILS");
+}
+
+function revokeAlmaAccessForFirebaseDeletion_(identity, email) {
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) throw new Error("El correo que se eliminará no es válido.");
+  if (normalizedEmail === String(identity.email || "").trim().toLowerCase()) {
+    throw new Error("No puedes eliminar tu propia cuenta de superadministrador.");
+  }
+  const superadmins = getAlmaManagementSuperadmins_();
+  const remainingSuperadmins = superadmins.filter(function (address) { return address !== normalizedEmail; });
+  if (superadmins.indexOf(normalizedEmail) >= 0 && !remainingSuperadmins.length) {
+    throw new Error("No se puede eliminar al último superadministrador.");
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    setAlmaManagementRole_(normalizedEmail, "");
+    const sheet = getAlmaAccessRequestsSheet_(true);
+    const request = findAlmaAccessRequest_(sheet, normalizedEmail);
+    const now = new Date().toISOString();
+    if (request) {
+      sheet.getRange(request.rowNumber, 3, 1, 5).setValues([[
+        "Sin acceso",
+        request.requestedAt,
+        now,
+        identity.email,
+        now,
+      ]]);
+    } else {
+      sheet.appendRow([normalizedEmail, "", "Sin acceso", now, now, identity.email, now]);
+    }
+    logAlmaManagementAction_(identity, "revokeAccessForFirebaseDeletion", "users", normalizedEmail);
+    return { success: true, email: normalizedEmail };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function getAlmaRoleScopedRecords_(role, identity) {

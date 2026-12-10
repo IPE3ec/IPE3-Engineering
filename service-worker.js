@@ -1,12 +1,12 @@
-const CACHE_NAME = "ipe3-alma-shell-v39";
+const CACHE_NAME = "ipe3-alma-shell-v40";
 const LEGACY_CACHE_NAME = "ipe3-v3.0.0";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./login.html",
-  "./styles.css?v=36",
-  "./app.js?v=36",
-  "./config.js?v=34",
+  "./styles.css?v=37",
+  "./app.js?v=37",
+  "./config.js?v=35",
   "./manifest.webmanifest",
   "./assets/alma-icon.svg",
   "./assets/alma-192.png",
@@ -55,4 +55,49 @@ self.addEventListener("fetch", (event) => {
       throw error;
     }
   })());
+});
+
+self.addEventListener("push", (event) => {
+  event.waitUntil((async () => {
+    try {
+      const payload = event.data ? event.data.json() : {};
+      const title = payload.notification?.title || "Notificación de ALMA";
+      const body = payload.notification?.body || payload.data?.message || "Tienes una actualización.";
+      const url = payload.data?.url || new URL("./", self.registration.scope).href;
+      await self.registration.showNotification(title, {
+        body,
+        icon: "./assets/alma-192.png",
+        badge: "./assets/alma-192.png",
+        data: { url },
+      });
+    } catch (error) {
+      console.error("ALMA AI: no se pudo mostrar la notificación push.", error);
+      throw error;
+    }
+  })());
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const scopeUrl = new URL(self.registration.scope);
+    const targetUrl = new URL(event.notification.data?.url || "./", scopeUrl);
+    if (targetUrl.origin !== scopeUrl.origin || !targetUrl.pathname.startsWith(scopeUrl.pathname)) {
+      throw new Error("El destino de la notificación está fuera del sitio ALMA.");
+    }
+    const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of clients) {
+      const clientUrl = new URL(client.url);
+      if (clientUrl.origin !== scopeUrl.origin || !clientUrl.pathname.startsWith(scopeUrl.pathname)) continue;
+      const navigatedClient = await client.navigate(targetUrl.href);
+      if (navigatedClient) {
+        await navigatedClient.focus();
+        return;
+      }
+    }
+    await self.clients.openWindow(targetUrl.href);
+  })().catch((error) => {
+    console.error("ALMA AI: no se pudo abrir la sección desde la notificación.", error);
+    throw error;
+  }));
 });

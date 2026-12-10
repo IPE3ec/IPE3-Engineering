@@ -214,6 +214,13 @@ let productReviewState = null;
 let productReviewQuery = "";
 let currentUser = null;
 let firebaseAuth = null;
+let firebaseFunctionsSdk = null;
+let firebaseFunctions = null;
+let firebaseMessagingSdk = null;
+let firebaseMessaging = null;
+let firebaseMessagingSupported = false;
+let firebaseCloudFeatureError = "";
+let pushActivatedForCurrentPage = false;
 let notifications = [];
 let notificationUnreadCount = 0;
 let notificationPollTimer = null;
@@ -256,7 +263,7 @@ function formatAuthError(error) {
   const messages = {
     "auth/account-exists-with-different-credential": "Ya existe una cuenta con ese correo. Prueba el método con el que la registraste originalmente.",
     "auth/email-already-in-use": "Ese correo ya tiene una cuenta. Inicia sesión en vez de crear otra.",
-    "auth/invalid-credential": "El correo o la contraseña no coinciden. Revisa la clave con «Mostrar» o crea la cuenta si aún no existe.",
+    "auth/invalid-credential": "No pudimos verificar el correo y la contraseña. Si usas Google, elige «Continuar con Google»; si olvidaste tu clave, solicita un enlace de recuperación.",
     "auth/invalid-email": "Escribe un correo electrónico válido.",
     "auth/network-request-failed": "No se pudo conectar con Firebase. Revisa tu conexión a Internet e inténtalo otra vez.",
     "auth/operation-not-allowed": "Este método está desactivado en Firebase Authentication. Habilita Google o Correo/contraseña en los proveedores de acceso.",
@@ -266,7 +273,7 @@ function formatAuthError(error) {
     "auth/unauthorized-domain": "Firebase no autoriza este sitio. Añade ipe3ec.github.io en Authentication > Settings > Authorized domains.",
     "auth/user-not-found": "No existe una cuenta con ese correo. Si quieres registrarte con Google, usa «Continuar con Google».",
     "auth/weak-password": "La contraseña es demasiado corta; usa al menos 6 caracteres.",
-    "auth/wrong-password": "La contraseña no coincide. Usa «Mostrar» para revisarla antes de volver a intentar."
+    "auth/wrong-password": "La contraseña no coincide. Usa «Mostrar» para revisarla o solicita un enlace con «¿Olvidaste tu contraseña?»."
   };
   return messages[error?.code] || error?.message || "No se pudo completar el acceso. Inténtalo otra vez.";
 }
@@ -390,6 +397,7 @@ function renderNotificationCenter() {
     ? `Notificaciones, ${notificationUnreadCount} sin leer`
     : "Notificaciones");
   markAllButton.disabled = notificationUnreadCount === 0 || notificationLoading;
+  renderPushNotificationControls();
 
   const errorHtml = notificationError
     ? `<p class="notification-empty" role="status">${escapeHtml(notificationError)}</p>`
@@ -409,6 +417,98 @@ function renderNotificationCenter() {
     }).join("")
     : `<div class="notification-empty">${notificationError ? "No se pudieron mostrar las notificaciones." : "No tienes notificaciones todavía."}</div>`;
   list.innerHTML = `${errorHtml}${rowsHtml}`;
+}
+
+function renderPushNotificationControls() {
+  const button = document.querySelector("#enable-push-notifications");
+  const status = document.querySelector("#push-notification-status");
+  if (!button || !status) return;
+  const config = window.ALMA_CONFIG?.firebase || {};
+  button.hidden = true;
+  status.textContent = "";
+
+  if (!currentUser) return;
+  if (!config.messagingSenderId || !config.vapidKey) {
+    status.textContent = "Los avisos del sistema requieren configurar la clave pública VAPID de Firebase en config.js.";
+    return;
+  }
+  if (!firebaseMessagingSupported || !firebaseMessaging) {
+    status.textContent = "Este navegador no es compatible con los avisos push de Firebase.";
+    return;
+  }
+  if (typeof Notification === "undefined") {
+    status.textContent = "Este navegador no permite notificaciones del sistema.";
+    return;
+  }
+  if (Notification.permission === "denied") {
+    status.textContent = "Las notificaciones están bloqueadas en el navegador. Habilítalas en la configuración del sitio.";
+    return;
+  }
+  if (pushActivatedForCurrentPage) {
+    status.textContent = "Los avisos del sistema están activados en este dispositivo.";
+    return;
+  }
+
+  button.hidden = false;
+  button.textContent = Notification.permission === "granted" ? "Activar avisos del sistema" : "Permitir avisos del sistema";
+  status.textContent = "Recibe avisos de ALMA incluso cuando la aplicación no esté abierta.";
+}
+
+async function activateAlmaPushNotifications() {
+  const button = document.querySelector("#enable-push-notifications");
+  if (!firebaseMessaging || !firebaseMessagingSdk || !firebaseFunctionsSdk || !firebaseFunctions) {
+    throw new Error(firebaseCloudFeatureError || "Firebase Messaging o Functions no está disponible. Revisa la configuración y el despliegue.");
+  }
+
+  button.disabled = true;
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+      renderPushNotificationControls();
+      if (permission === "denied") throw new Error("No se concedió permiso para las notificaciones. Habilítalas en la configuración del navegador.");
+      return;
+    }
+
+    const serviceWorkerRegistration = await navigator.serviceWorker.ready;
+    const token = await firebaseMessagingSdk.getToken(firebaseMessaging, {
+      vapidKey: window.ALMA_CONFIG.firebase.vapidKey,
+      serviceWorkerRegistration
+    });
+    if (!token) throw new Error("Firebase no devolvió un token para este dispositivo.");
+
+    const registerToken = firebaseFunctionsSdk.httpsCallable(firebaseFunctions, "registerAlmaPushToken");
+    await registerToken({ token, idToken: await currentUser.getIdToken() });
+    pushActivatedForCurrentPage = true;
+    renderPushNotificationControls();
+    notify("Avisos del sistema activados en este dispositivo.");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function unregisterAlmaPushNotifications() {
+  if (!firebaseMessaging || !firebaseMessagingSdk || !firebaseFunctionsSdk || !firebaseFunctions ||
+      typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  const config = window.ALMA_CONFIG?.firebase || {};
+  if (!config.vapidKey) return;
+
+  const serviceWorkerRegistration = await navigator.serviceWorker.ready;
+  const token = await firebaseMessagingSdk.getToken(firebaseMessaging, {
+    vapidKey: config.vapidKey,
+    serviceWorkerRegistration
+  });
+  if (!token) return;
+
+  const unregisterToken = firebaseFunctionsSdk.httpsCallable(firebaseFunctions, "unregisterAlmaPushToken");
+  await unregisterToken({ token, idToken: await currentUser.getIdToken() });
+  await firebaseMessagingSdk.deleteToken(firebaseMessaging);
+  pushActivatedForCurrentPage = false;
+}
+
+async function signOutCurrentUser() {
+  if (!firebaseModules || !firebaseAuth) return;
+  await unregisterAlmaPushNotifications();
+  await firebaseModules.signOut(firebaseAuth);
 }
 
 async function loadNotifications(showError = false) {
@@ -532,6 +632,32 @@ async function loadAccessUsers() {
   }
 }
 
+async function deleteFirebaseAuthUser(button) {
+  const email = String(button.dataset.email || "").trim().toLowerCase();
+  if (!email || currentRole !== "superadmin" || !firebaseFunctionsSdk || !firebaseFunctions) {
+    notify(firebaseCloudFeatureError || "Firebase Functions no está disponible. Despliega las funciones antes de borrar cuentas.", true);
+    return;
+  }
+  if (email === String(currentUser?.email || "").trim().toLowerCase()) {
+    notify("No puedes eliminar tu propia cuenta de superadministrador.", true);
+    return;
+  }
+  if (!window.confirm(`¿Eliminar permanentemente la cuenta Firebase de ${email} y revocar su acceso a ALMA? Esta acción no borra cotizaciones ni registros comerciales.`)) return;
+
+  button.disabled = true;
+  try {
+    const deleteUser = firebaseFunctionsSdk.httpsCallable(firebaseFunctions, "deleteAlmaFirebaseUser");
+    const result = await deleteUser({ email, idToken: await currentUser.getIdToken() });
+    if (!result.data?.success) throw new Error("Firebase no confirmó la eliminación de la cuenta.");
+    notify(`Cuenta Firebase eliminada y acceso revocado: ${email}.`);
+    await loadAccessUsers();
+  } catch (error) {
+    notify(`No se pudo completar la eliminación de ${email}: ${error.message}`, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 async function resolveAccessRequest(button) {
   const email = button.dataset.email;
   const decision = button.dataset.decision;
@@ -642,6 +768,7 @@ async function saveProfile(event) {
 async function handleAuthenticatedUser(user) {
   if (currentUser?.uid !== user?.uid) {
     stopNotificationPolling();
+    pushActivatedForCurrentPage = false;
     currentRole = "";
     activeView = "dashboard";
     applyRoleTheme();
@@ -694,7 +821,8 @@ async function handleAuthenticatedUser(user) {
     currentRole = result.role || currentRole;
     data = normalizeRemoteData(result.records);
     applyRoleNavigation();
-    activeView = "dashboard";
+    const requestedView = new URLSearchParams(location.search).get("almaView");
+    activeView = ROLE_VIEWS[currentRole]?.includes(requestedView) ? requestedView : "dashboard";
     if (["superadmin", "admin"].includes(currentRole)) {
       try {
         await offerLegacyBrowserMigration();
@@ -707,6 +835,10 @@ async function handleAuthenticatedUser(user) {
     document.querySelector("#app-shell").hidden = false;
     document.querySelector("#auth-gate").hidden = true;
     render();
+    if (activeView === "users") void loadAccessUsers();
+    if (activeView === "products") void loadLocalProductCatalog();
+    if (activeView === "calendar") void loadCalendarEvents();
+    if (requestedView) history.replaceState(null, "", location.pathname);
     startNotificationPolling();
     if (["superadmin", "admin"].includes(currentRole)) void loadAccessRequests();
     if (["superadmin", "admin"].includes(currentRole)) {
@@ -738,7 +870,7 @@ async function refreshAccessStatus(requestAgain = false) {
 
 async function initializeFirebaseAuth() {
   if (!isAuthConfigurationReady()) {
-    document.querySelectorAll("#login-form input, #login-button, #signup-button, #google-login").forEach((control) => {
+    document.querySelectorAll("#login-form input, #login-button, #signup-button, #google-login, #reset-password").forEach((control) => {
       control.disabled = true;
     });
     setAuthStatus("Falta configurar la API de Apps Script y los datos públicos de Firebase en config.js.", true);
@@ -755,8 +887,34 @@ async function initializeFirebaseAuth() {
     firebaseAuth = authSdk.getAuth(app);
     firebaseAuth.languageCode = "es";
     firebaseModules = authSdk;
+    try {
+      firebaseFunctionsSdk = await import("https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js");
+      firebaseFunctions = firebaseFunctionsSdk.getFunctions(app, "us-central1");
+    } catch (error) {
+      firebaseCloudFeatureError = `No se pudo cargar Firebase Functions: ${formatAuthError(error)}`;
+    }
+
+    const firebaseConfig = window.ALMA_CONFIG.firebase || {};
+    if (firebaseConfig.messagingSenderId && firebaseConfig.vapidKey) {
+      try {
+        firebaseMessagingSdk = await import("https://www.gstatic.com/firebasejs/11.10.0/firebase-messaging.js");
+        firebaseMessagingSupported = await firebaseMessagingSdk.isSupported();
+        if (firebaseMessagingSupported) {
+          firebaseMessaging = firebaseMessagingSdk.getMessaging(app);
+          firebaseMessagingSdk.onMessage(firebaseMessaging, (payload) => {
+            const title = payload.notification?.title || "Notificación de ALMA";
+            const body = payload.notification?.body || "Tienes una actualización.";
+            notify(`${title}: ${body}`);
+            void loadNotifications();
+          });
+        }
+      } catch (error) {
+        firebaseCloudFeatureError = `No se pudo preparar Firebase Messaging: ${formatAuthError(error)}`;
+      }
+    }
+
     document.querySelector("#auth-config-note").hidden = true;
-    document.querySelectorAll("#login-form input, #login-button, #signup-button, #google-login").forEach((control) => {
+    document.querySelectorAll("#login-form input, #login-button, #signup-button, #google-login, #reset-password").forEach((control) => {
       control.disabled = false;
     });
     authSdk.onAuthStateChanged(firebaseAuth, (user) => {
@@ -854,9 +1012,9 @@ function renderAccessUsers() {
     return matchesQuery && (!accessUsersStatusFilter || user.status === accessUsersStatusFilter);
   });
   const body = accessUsersLoading
-    ? '<tr><td class="table-empty" colspan="5" role="status">Cargando usuarios…</td></tr>'
+    ? '<tr><td class="table-empty" colspan="6" role="status">Cargando usuarios…</td></tr>'
     : accessUsersError
-      ? `<tr><td class="table-empty access-request-error" colspan="5" role="alert">${escapeHtml(accessUsersError)}</td></tr>`
+      ? `<tr><td class="table-empty access-request-error" colspan="6" role="alert">${escapeHtml(accessUsersError)}</td></tr>`
       : users.length
         ? users.map((user) => `<tr>
             <td class="primary-cell">${escapeHtml(user.email)}</td>
@@ -864,15 +1022,16 @@ function renderAccessUsers() {
             <td>${escapeHtml(ROLE_LABELS[user.role] || user.role || "Sin acceso")}</td>
             <td><span class="status-badge" data-status="${escapeHtml(user.status)}">${escapeHtml(user.status)}</span></td>
             <td>${escapeHtml(user.requestedAt ? dateLabel(String(user.requestedAt).slice(0, 10)) : "—")}</td>
+            <td>${String(user.email || "").toLowerCase() === String(currentUser?.email || "").toLowerCase() ? "Cuenta actual" : `<button class="text-button danger" data-action="delete-auth-user" data-email="${escapeHtml(user.email)}" type="button">Eliminar cuenta</button>`}</td>
           </tr>`).join("")
-        : `<tr><td class="table-empty" colspan="5">${query || accessUsersStatusFilter ? "No hay usuarios que coincidan con el filtro." : "Aún no hay solicitudes ni usuarios autorizados."}</td></tr>`;
+        : `<tr><td class="table-empty" colspan="6">${query || accessUsersStatusFilter ? "No hay usuarios que coincidan con el filtro." : "Aún no hay solicitudes ni usuarios autorizados."}</td></tr>`;
   const approvedCount = accessUsers.filter((user) => user.status === "Aprobada").length;
   const rejectedCount = accessUsers.filter((user) => user.status === "Rechazada").length;
   const pendingCount = accessUsers.filter((user) => user.status === "Pendiente").length;
 
   return `
     <div class="page-heading">
-      <div><p class="eyebrow">SOLO SUPERADMINISTRADOR</p><h1>Usuarios y accesos</h1><p>Consulta quién solicitó acceso, el perfil asignado y si su cuenta está aprobada, pendiente o rechazada.</p></div>
+      <div><p class="eyebrow">SOLO SUPERADMINISTRADOR</p><h1>Usuarios y accesos</h1><p>Consulta y administra cuentas; eliminar una cuenta revoca el acceso y la borra de Firebase Authentication.</p></div>
       <button class="button button-quiet" data-action="refresh-access-users" type="button">Actualizar lista</button>
     </div>
     <section class="stats-grid access-users-kpis" aria-label="Estados de acceso">
@@ -890,7 +1049,7 @@ function renderAccessUsers() {
     </div>
     <div class="table-wrap">
       <table class="records-table access-users-table">
-        <thead><tr><th scope="col">Correo electrónico</th><th scope="col">Nombre</th><th scope="col">Perfil</th><th scope="col">Estado</th><th scope="col">Fecha de solicitud</th></tr></thead>
+        <thead><tr><th scope="col">Correo electrónico</th><th scope="col">Nombre</th><th scope="col">Perfil</th><th scope="col">Estado</th><th scope="col">Fecha de solicitud</th><th scope="col">Acción</th></tr></thead>
         <tbody>${body}</tbody>
       </table>
     </div>`;
@@ -2236,6 +2395,7 @@ content.addEventListener("click", (event) => {
   if (target.dataset.action === "new") openModal();
   if (target.dataset.action === "refresh-access-requests") void loadAccessRequests();
   if (target.dataset.action === "refresh-access-users") void loadAccessUsers();
+  if (target.dataset.action === "delete-auth-user") void deleteFirebaseAuthUser(target);
   if (target.dataset.action === "resolve-access-request") void resolveAccessRequest(target);
   if (target.dataset.action === "new-calendar-event") openCalendarEventDialog();
   if (target.dataset.action === "add-calendar-event") openCalendarEventDialog(null, target.dataset.date);
@@ -2406,6 +2566,9 @@ document.querySelector("#notification-button").addEventListener("click", () => {
   document.querySelector("#notification-button").setAttribute("aria-expanded", "true");
   void loadNotifications(true);
 });
+document.querySelector("#enable-push-notifications").addEventListener("click", () => {
+  activateAlmaPushNotifications().catch((error) => notify(`No se pudieron activar los avisos push: ${error.message}`, true));
+});
 document.querySelector("#close-notifications").addEventListener("click", () => {
   notificationOverlay.hidden = true;
   document.querySelector("#notification-button").setAttribute("aria-expanded", "false");
@@ -2445,6 +2608,25 @@ document.querySelector("#login-form").addEventListener("submit", async (event) =
     await firebaseModules.signInWithEmailAndPassword(firebaseAuth, form.get("email"), form.get("password"));
   } catch (error) {
     setAuthStatus(formatAuthError(error), true);
+  } finally {
+    button.disabled = false;
+  }
+});
+document.querySelector("#reset-password").addEventListener("click", async () => {
+  const emailInput = document.querySelector("#login-email");
+  if (!firebaseModules || !firebaseAuth || !emailInput.reportValidity()) return;
+  const button = document.querySelector("#reset-password");
+  button.disabled = true;
+  setAuthStatus("Solicitando el enlace de recuperación...");
+  try {
+    await firebaseModules.sendPasswordResetEmail(firebaseAuth, emailInput.value.trim());
+    setAuthStatus("Si existe una cuenta con correo y contraseña para esa dirección, recibirás un enlace de recuperación. Si usas Google, continúa con Google.");
+  } catch (error) {
+    if (["auth/user-not-found", "auth/invalid-email"].includes(error?.code)) {
+      setAuthStatus("Si existe una cuenta con correo y contraseña para esa dirección, recibirás un enlace de recuperación. Si usas Google, continúa con Google.");
+    } else {
+      setAuthStatus(formatAuthError(error), true);
+    }
   } finally {
     button.disabled = false;
   }
@@ -2513,17 +2695,17 @@ document.querySelector("#retry-access").addEventListener("click", () => refreshA
 document.querySelector("#gate-sign-out").addEventListener("click", async () => {
   if (!firebaseModules || !firebaseAuth) return;
   try {
-    await firebaseModules.signOut(firebaseAuth);
+    await signOutCurrentUser();
   } catch (error) {
-    setAuthStatus(`No se pudo cerrar la sesión: ${error.message}`, true);
+    setAuthStatus(`No se pudo cerrar la sesión ni retirar el registro de avisos de este dispositivo: ${error.message}`, true);
   }
 });
 document.querySelector("#sign-out").addEventListener("click", async () => {
   if (!firebaseModules || !firebaseAuth) return;
   try {
-    await firebaseModules.signOut(firebaseAuth);
+    await signOutCurrentUser();
   } catch (error) {
-    notify(`No se pudo cerrar la sesión: ${error.message}`, true);
+    notify(`No se pudo cerrar la sesión ni retirar el registro de avisos de este dispositivo: ${error.message}`, true);
   }
 });
 document.querySelector("#close-modal").addEventListener("click", closeModal);
