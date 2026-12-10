@@ -83,9 +83,12 @@ class SecurityCorrectionsTests(unittest.TestCase):
 
     def test_pending_access_requests_appear_before_admin_dashboard_metrics(self):
         app = (ROOT / "app.js").read_text(encoding="utf-8")
-        dashboard = app.split("function renderDashboard()", 1)[1].split("function renderClientRewardsPanel()", 1)[0]
+        dashboard = app.split("function renderDashboard(", 1)[1].split("function renderClientRewardsPanel()", 1)[0]
         panel = '${["superadmin", "admin"].includes(currentRole) ? renderAccessRequestsPanel() : ""}'
         self.assertIn(panel, dashboard)
+        preview_controls = '${currentRole === "superadmin" ? renderDashboardPreviewControls() : ""}'
+        self.assertIn(preview_controls, dashboard)
+        self.assertLess(dashboard.index(panel), dashboard.index(preview_controls))
         self.assertLess(dashboard.index(panel), dashboard.index('<section class="stats-grid dashboard-kpis"'))
         self.assertIn('accessRequestsLoading ? "…" : accessRequests.length', app)
         self.assertIn("requestSequence === accessRequestsRequestSequence && currentUser?.uid === userUid", app)
@@ -128,6 +131,30 @@ class SecurityCorrectionsTests(unittest.TestCase):
         self.assertIn("navigator.setAppBadge(count)", app)
         self.assertIn("navigator.clearAppBadge()", app)
         self.assertIn("syncNotificationAppBadge();", app)
+
+    def test_superadmin_role_previews_use_demo_data_and_keep_permissions_separate(self):
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        self.assertIn('if (!isRolePreview && currentRole === "superadmin" && dashboardPreviewRole) return renderDashboardRolePreview();', app)
+        self.assertIn("function createDashboardPreviewData()", app)
+        self.assertIn("function renderDashboardRolePreview()", app)
+        self.assertIn('data-role="${role.key}"', app)
+        self.assertIn('data-action="exit-dashboard-preview"', app)
+        self.assertIn('class="dashboard-role-preview-content" inert', app)
+        self.assertIn('if (dashboardPreviewRole && !target.closest(".dashboard-preview-real-requests")) return;', app)
+        self.assertIn('currentRole = originalRole;', app)
+        self.assertIn("data = originalData;", app)
+        self.assertIn('class="dashboard-preview-real-requests"', app)
+
+    def test_pwa_rebranding_updates_install_name_and_role_preview_copy(self):
+        index = (ROOT / "index.html").read_text(encoding="utf-8")
+        manifest = (ROOT / "manifest.webmanifest").read_text(encoding="utf-8")
+        self.assertIn('content="NUKLEO360"', index)
+        self.assertIn("Bienvenido a NUKLEO360", index)
+        self.assertIn('"short_name": "NUKLEO360"', manifest)
+        self.assertIn("./assets/alma-192.png?v=2", manifest)
+        self.assertIn("./assets/alma-512.png?v=2", manifest)
+        self.assertIn("Previsualizar paneles", (ROOT / "app.js").read_text(encoding="utf-8"))
+        self.assertNotIn("ALMA AI", index)
 
     def test_access_decisions_send_email_and_report_delivery_failures(self):
         app = (ROOT / "app.js").read_text(encoding="utf-8")

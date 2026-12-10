@@ -1,16 +1,16 @@
-const CACHE_NAME = "ipe3-alma-shell-v52";
+const CACHE_NAME = "ipe3-alma-shell-v53";
 const LEGACY_CACHE_NAME = "ipe3-v3.0.0";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./login.html",
-  "./styles.css?v=45",
-  "./app.js?v=47",
+  "./styles.css?v=46",
+  "./app.js?v=48",
+  "./assets/alma-icon.svg?v=2",
+  "./assets/alma-192.png?v=2",
+  "./assets/alma-512.png?v=2",
   "./config.js?v=37",
   "./manifest.webmanifest",
-  "./assets/alma-icon.svg",
-  "./assets/alma-192.png",
-  "./assets/alma-512.png"
 ];
 const SHELL_URLS = new Set(APP_SHELL.map((path) => new URL(path, self.registration.scope).href));
 
@@ -20,7 +20,7 @@ self.addEventListener("install", (event) => {
       .then((cache) => cache.addAll(APP_SHELL))
       .then(() => self.skipWaiting())
       .catch((error) => {
-        console.error("ALMA AI: no se pudo guardar la aplicación para uso sin conexión.", error);
+        console.error("NUKLEO360: no se pudo guardar la aplicación para uso sin conexión.", error);
         throw error;
       })
   );
@@ -61,7 +61,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil((async () => {
     try {
       const payload = event.data ? event.data.json() : {};
-      const title = payload.notification?.title || "Notificación de ALMA";
+      const title = payload.notification?.title || "Notificación de NUKLEO360";
       const body = payload.notification?.body || payload.data?.message || "Tienes una actualización.";
       const url = payload.data?.url || new URL("./", self.registration.scope).href;
       await self.registration.showNotification(title, {
@@ -74,7 +74,7 @@ self.addEventListener("push", (event) => {
         data: { url },
       });
     } catch (error) {
-      console.error("ALMA AI: no se pudo mostrar la notificación push.", error);
+      console.error("NUKLEO360: no se pudo mostrar la notificación push.", error);
       throw error;
     }
   })());
@@ -86,7 +86,7 @@ self.addEventListener("notificationclick", (event) => {
     const scopeUrl = new URL(self.registration.scope);
     const targetUrl = new URL(event.notification.data?.url || "./", scopeUrl);
     if (targetUrl.origin !== scopeUrl.origin || !targetUrl.pathname.startsWith(scopeUrl.pathname)) {
-      throw new Error("El destino de la notificación está fuera del sitio ALMA.");
+      throw new Error("El destino de la notificación está fuera del sitio NUKLEO360.");
     }
     const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     for (const client of clients) {
@@ -100,7 +100,7 @@ self.addEventListener("notificationclick", (event) => {
     }
     await self.clients.openWindow(targetUrl.href);
   })().catch((error) => {
-    console.error("ALMA AI: no se pudo abrir la sección desde la notificación.", error);
+    console.error("NUKLEO360: no se pudo abrir la sección desde la notificación.", error);
     throw error;
   }));
 });

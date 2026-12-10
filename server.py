@@ -430,7 +430,7 @@ def build_proforma_contact_suggestions():
 
 
 class AlmaHandler(SimpleHTTPRequestHandler):
-    server_version = "ALMAAI/1.0"
+    server_version = "NUKLEO360/1.0"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(APP_ROOT), **kwargs)
@@ -563,5 +563,5 @@ class AlmaHandler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     address = ("127.0.0.1", 8765)
-    print(f"ALMA AI disponible en http://{address[0]}:{address[1]}")
+    print(f"NUKLEO360 disponible en http://{address[0]}:{address[1]}")
     ThreadingHTTPServer(address, AlmaHandler).serve_forever()

@@ -73,17 +73,17 @@ function sendAlmaAccessDecisionEmail_(email, decision, role) {
     admin: "Administrador",
     superadmin: "Superadministrador",
   };
-  const subject = approved ? "Acceso aprobado a ALMA AI" : "Actualización de tu solicitud a ALMA AI";
+  const subject = approved ? "Acceso aprobado a NUKLEO360" : "Actualización de tu solicitud a NUKLEO360";
   const body = approved
     ? [
       "Hola,",
       "",
-      "Tu solicitud de acceso a ALMA AI fue aprobada por el equipo de IPE3.",
+      "Tu solicitud de acceso a NUKLEO360 fue aprobada por el equipo de IPE3.",
       "Rol asignado: " + (roleLabels[role] || "Usuario") + ".",
       "",
       "Ingresa a la aplicación: " + applicationUrl,
       "Usa el método de inicio de sesión con el que registraste tu cuenta.",
-      "Si usas Google, elige «Continuar con Google»; Google no crea una contraseña separada para ALMA.",
+      "Si usas Google, elige «Continuar con Google»; Google no crea una contraseña separada para NUKLEO360.",
       "Si usas correo y contraseña y no la recuerdas, solicita un enlace individual con «¿Olvidaste tu contraseña?» en la pantalla de ingreso.",
       "",
       "Por seguridad, nunca envíes tu contraseña, PIN ni datos biométricos por correo.",
@@ -92,7 +92,7 @@ function sendAlmaAccessDecisionEmail_(email, decision, role) {
     : [
       "Hola,",
       "",
-      "El equipo de IPE3 actualizó tu solicitud de acceso a ALMA AI.",
+      "El equipo de IPE3 actualizó tu solicitud de acceso a NUKLEO360.",
       "En este momento no fue aprobada. Si necesitas más información, contacta al equipo de IPE3.",
       "",
       "IPE3 Engineering",
@@ -101,7 +101,7 @@ function sendAlmaAccessDecisionEmail_(email, decision, role) {
     to: email,
     subject: subject,
     body: body,
-    name: "IPE3 Engineering · ALMA AI",
+    name: "IPE3 Engineering · NUKLEO360",
   });
 }
 
@@ -149,7 +149,7 @@ function deliverAlmaNotifications_(emails, details, actorEmail, sendEmail, allow
     });
     sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
   } catch (error) {
-    errors.push("No se pudo guardar la notificación dentro de ALMA: " + (error && error.message ? error.message : String(error)));
+    errors.push("No se pudo guardar la notificación dentro de NUKLEO360: " + (error && error.message ? error.message : String(error)));
     console.error("ALMA: no se pudo guardar la notificación dentro de la aplicación.", error);
   } finally {
     if (locked) lock.releaseLock();
@@ -161,16 +161,16 @@ function deliverAlmaNotifications_(emails, details, actorEmail, sendEmail, allow
       try {
         MailApp.sendEmail({
           to: email,
-          subject: "ALMA AI: " + String(details.title || "Actualización"),
+          subject: "NUKLEO360: " + String(details.title || "Actualización"),
           body: [
             String(details.message || ""),
             "",
-            "Abre ALMA AI: https://ipe3ec.github.io/IPE3-Engineering/",
+            "Abre NUKLEO360: https://ipe3ec.github.io/IPE3-Engineering/",
             "",
             "Por seguridad, no compartas tu contraseña, PIN ni datos biométricos.",
             "IPE3 Engineering",
           ].join("\n"),
-          name: "IPE3 Engineering · ALMA AI",
+          name: "IPE3 Engineering · NUKLEO360",
         });
         emailCount += 1;
       } catch (error) {
@@ -192,8 +192,8 @@ function deliverAlmaNotifications_(emails, details, actorEmail, sendEmail, allow
         payload: JSON.stringify({
           action: "send",
           recipients: recipients,
-          title: String(details.title || "Actualización de ALMA"),
-          message: String(details.message || "Tienes una actualización en ALMA."),
+          title: String(details.title || "Actualización de NUKLEO360"),
+          message: String(details.message || "Tienes una actualización en NUKLEO360."),
           view: String(details.view || "dashboard"),
           recordId: String(details.recordId || ""),
         }),
@@ -450,7 +450,7 @@ function handleAlmaManagementRequest_(data) {
       const delivery = notifyAlmaAdminOperation_(
         identity,
         "Directorios importados",
-        "Se importaron " + imported.clients + " clientes y " + imported.projects + " proyectos a ALMA.",
+        "Se importaron " + imported.clients + " clientes y " + imported.projects + " proyectos a NUKLEO360.",
         "clients"
       );
       return {
@@ -469,7 +469,7 @@ function handleAlmaManagementRequest_(data) {
       const delivery = notifyAlmaAdminOperation_(
         identity,
         "Respaldo restaurado",
-        "Se restauró un respaldo de datos en ALMA.",
+        "Se restauró un respaldo de datos en NUKLEO360.",
         "dashboard"
       );
       return { success: true, records: getAlmaManagementRecords_(), notificationErrors: delivery.errors };
@@ -482,7 +482,7 @@ function handleAlmaManagementRequest_(data) {
 
 function requireAlmaManagementAdmin_(identity) {
   if (!["superadmin", "admin"].includes(getAlmaManagementRole_(identity))) {
-    throw new Error("Esta cuenta no está autorizada para administrar ALMA AI.");
+    throw new Error("Esta cuenta no está autorizada para administrar NUKLEO360.");
   }
 }
 
@@ -494,7 +494,7 @@ function requireAlmaSuperadmin_(identity) {
 
 function requireAlmaManagementAccess_(identity) {
   if (getAlmaManagementRole_(identity)) return;
-  throw new Error("Esta cuenta no tiene acceso aprobado a ALMA AI.");
+  throw new Error("Esta cuenta no tiene acceso aprobado a NUKLEO360.");
 }
 
 function getAlmaManagementAdminEmails_() {
@@ -851,8 +851,8 @@ function resolveAlmaAccessRequest_(identity, data) {
   const inAppDetails = {
     title: decision === "approve" ? "Acceso aprobado" : "Solicitud de acceso rechazada",
     message: decision === "approve"
-      ? "Tu acceso a ALMA AI fue aprobado con el rol " + role + "."
-      : "Tu solicitud de acceso a ALMA AI fue rechazada. Contacta al administrador si necesitas una revisión.",
+      ? "Tu acceso a NUKLEO360 fue aprobado con el rol " + role + "."
+      : "Tu solicitud de acceso a NUKLEO360 fue rechazada. Contacta al administrador si necesitas una revisión.",
     view: "dashboard",
     recordId: "",
   };
@@ -1166,7 +1166,7 @@ function restoreAlmaManagementRecords_(records) {
   }
   const modules = Object.keys(ALMA_MANAGEMENT_FIELDS);
   if (modules.some(function (module) { return !Array.isArray(records[module]); })) {
-    throw new Error("El respaldo no contiene todos los módulos de ALMA.");
+    throw new Error("El respaldo no contiene todos los módulos de NUKLEO360.");
   }
   const total = modules.reduce(function (sum, module) { return sum + records[module].length; }, 0);
   if (total > 1000) throw new Error("El respaldo supera el límite de 1.000 registros.");

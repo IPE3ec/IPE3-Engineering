@@ -233,6 +233,7 @@ const sidebar = document.querySelector("#sidebar");
 const notificationOverlay = document.querySelector("#notification-overlay");
 let activeView = "dashboard";
 let currentRole = "";
+let dashboardPreviewRole = "";
 let quoteDraft = null;
 let quoteExcelLibraryPromise = null;
 let quoteSloganIndex = -1;
@@ -326,7 +327,7 @@ function readNotificationSoundPreference() {
   try {
     return window.localStorage.getItem("alma-notification-sound") === "enabled";
   } catch (error) {
-    console.error("ALMA AI: no se pudo leer la preferencia de sonido.", error);
+    console.error("NUKLEO360: no se pudo leer la preferencia de sonido.", error);
     return false;
   }
 }
@@ -335,7 +336,7 @@ function saveNotificationSoundPreference(enabled) {
   try {
     window.localStorage.setItem("alma-notification-sound", enabled ? "enabled" : "disabled");
   } catch (error) {
-    console.error("ALMA AI: no se pudo guardar la preferencia de sonido.", error);
+    console.error("NUKLEO360: no se pudo guardar la preferencia de sonido.", error);
   }
 }
 
@@ -385,7 +386,7 @@ function unlockSavedNotificationSound() {
   if (!notificationSoundEnabled) return;
   const context = getNotificationAudioContext();
   if (!context || context.state === "running") return;
-  context.resume().catch((error) => console.error("ALMA AI: no se pudo habilitar el audio tras la interacción.", error));
+  context.resume().catch((error) => console.error("NUKLEO360: no se pudo habilitar el audio tras la interacción.", error));
 }
 
 function setAuthStatus(message, isError = false) {
@@ -431,7 +432,7 @@ function normalizeRemoteData(records) {
   const requiredModules = Object.keys(MODULES).filter((key) => key !== "products");
   if (!records || requiredModules.some((key) => !Array.isArray(records[key])) ||
       (records.products != null && !Array.isArray(records.products))) {
-    throw new Error("Apps Script devolvió datos incompletos para los módulos de ALMA.");
+    throw new Error("Apps Script devolvió datos incompletos para los módulos de NUKLEO360.");
   }
   return Object.fromEntries(Object.keys(MODULES).map((key) => [key, records[key] || []]));
 }
@@ -714,10 +715,10 @@ function syncNotificationAppBadge() {
         ? navigator.clearAppBadge()
         : navigator.setAppBadge(0);
     Promise.resolve(update).catch((error) => {
-      console.error("ALMA AI: no se pudo actualizar el distintivo de notificaciones de la PWA.", error);
+      console.error("NUKLEO360: no se pudo actualizar el distintivo de notificaciones de la PWA.", error);
     });
   } catch (error) {
-    console.error("ALMA AI: no se pudo actualizar el distintivo de notificaciones de la PWA.", error);
+    console.error("NUKLEO360: no se pudo actualizar el distintivo de notificaciones de la PWA.", error);
   }
 }
 
@@ -754,7 +755,7 @@ function renderPushNotificationControls() {
   button.hidden = false;
   button.textContent = Notification.permission === "granted" ? "Activar notificaciones push" : "Permitir notificaciones push";
   status.textContent = pushRegistrationError ||
-    "Actívalas en cada dispositivo para recibir avisos cuando ALMA esté en segundo plano.";
+    "Actívalas en cada dispositivo para recibir avisos cuando NUKLEO360 esté en segundo plano.";
 }
 
 function showNotificationOverlay() {
@@ -813,7 +814,7 @@ async function registerPushAfterLogin() {
   } catch (error) {
     pushRegistrationError = error.message || "No se pudo registrar este dispositivo para avisos push.";
     renderPushNotificationControls();
-    console.error("ALMA AI: no se pudo registrar el dispositivo para avisos push.", error);
+    console.error("NUKLEO360: no se pudo registrar el dispositivo para avisos push.", error);
   }
 }
 
@@ -1001,7 +1002,7 @@ async function deleteFirebaseAuthUser(button) {
     notify("No puedes eliminar tu propia cuenta de superadministrador.", true);
     return;
   }
-  if (!window.confirm(`¿Eliminar permanentemente la cuenta Firebase de ${email} y revocar su acceso a ALMA? Esta acción no borra cotizaciones ni registros comerciales.`)) return;
+  if (!window.confirm(`¿Eliminar permanentemente la cuenta Firebase de ${email} y revocar su acceso a NUKLEO360? Esta acción no borra cotizaciones ni registros comerciales.`)) return;
 
   button.disabled = true;
   try {
@@ -1031,7 +1032,7 @@ async function resolveAccessRequest(button) {
     const decisionMessage = decision === "approve" ? "Solicitud aprobada." : "Solicitud rechazada.";
     const deliveryWarnings = [];
     if (!result.notificationSent) deliveryWarnings.push(`no se pudo enviar el correo: ${result.notificationError || "verifica la autorización en Apps Script"}`);
-    if (!result.inAppNotificationSent) deliveryWarnings.push(result.inAppNotificationError || "no se pudo guardar la notificación dentro de ALMA");
+    if (!result.inAppNotificationSent) deliveryWarnings.push(result.inAppNotificationError || "no se pudo guardar la notificación dentro de NUKLEO360");
     notify(
       deliveryWarnings.length
         ? `${decisionMessage} ${deliveryWarnings.join("; ")}.`
@@ -1127,6 +1128,7 @@ async function saveProfile(event) {
 async function handleAuthenticatedUser(user) {
   if (currentUser?.uid !== user?.uid) {
     stopNotificationPolling();
+    dashboardPreviewRole = "";
     pushActivatedForCurrentPage = false;
     pushRegistrationError = "";
     accessRequestsRequestSequence += 1;
@@ -1432,7 +1434,8 @@ function renderAccessUsers() {
     </div>`;
 }
 
-function renderDashboard() {
+function renderDashboard(query = "", isRolePreview = false) {
+  if (!isRolePreview && currentRole === "superadmin" && dashboardPreviewRole) return renderDashboardRolePreview();
   if (currentRole === "usuario") return renderClientDashboard();
   if (currentRole === "tecnico") return renderTechnicianDashboard();
 
@@ -1476,6 +1479,7 @@ function renderDashboard() {
       <button class="button button-primary" data-action="new" type="button"><span aria-hidden="true">+</span> Crear registro</button>
     </div>
     ${["superadmin", "admin"].includes(currentRole) ? renderAccessRequestsPanel() : ""}
+    ${currentRole === "superadmin" ? renderDashboardPreviewControls() : ""}
     <section class="stats-grid dashboard-kpis" aria-label="Indicadores generales">
       <article class="stat-card"><div class="stat-top"><span>Clientes</span><span class="stat-icon">◉</span></div><strong class="stat-value">${data.clients.length}</strong><span class="stat-hint">registrados</span></article>
       <article class="stat-card"><div class="stat-top"><span>Cotizaciones</span><span class="stat-icon">▤</span></div><strong class="stat-value">${data.quotes.length}</strong><span class="stat-hint">${escapeHtml(currency(amountTotal(data.quotes)))} cotizados</span></article>
@@ -1541,6 +1545,110 @@ function renderDashboard() {
         </div>
       </section>
     </div>`;
+}
+
+function renderDashboardPreviewControls() {
+  const roles = [
+    { key: "admin", label: "Administrador" },
+    { key: "usuario", label: "Cliente" },
+    { key: "tecnico", label: "Técnico" },
+  ];
+  return `
+    <section class="panel dashboard-preview-launcher" aria-labelledby="dashboard-preview-title">
+      <div>
+        <p class="eyebrow">CONTROL DE CALIDAD</p>
+        <h2 id="dashboard-preview-title">Previsualizar paneles</h2>
+        <p>Revisa la apariencia de cada perfil sin salir de tu cuenta de superadministrador.</p>
+      </div>
+      <div class="dashboard-preview-actions">
+        ${roles.map((role) => `<button class="button button-quiet" data-action="preview-dashboard-role" data-role="${role.key}" type="button">${role.label}</button>`).join("")}
+      </div>
+    </section>`;
+}
+
+function createDashboardPreviewData() {
+  const today = ecuadorToday();
+  const nextDay = new Date(Date.parse(`${today}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  return {
+    clients: [{ id: "preview-client-1", name: "Cliente de demostración", status: "Activo" }],
+    quotes: [
+      { id: "preview-quote-1", code: "COT-DEMO-001", client: "Cliente de demostración", ownerEmail: "cliente.demo@example.com", service: "Mantenimiento preventivo", amount: 240, date: today, status: "Enviada" },
+      { id: "preview-quote-2", code: "COT-DEMO-002", client: "Cliente de demostración", ownerEmail: "cliente.demo@example.com", service: "Inspección de equipos", amount: 180, date: today, status: "Aceptada" },
+    ],
+    projects: [{ id: "preview-project-1", name: "Proyecto de demostración", client: "Cliente de demostración", manager: "tecnico.demo@example.com", startDate: today, dueDate: nextDay, status: "En curso" }],
+    tasks: [{ id: "preview-task-1", title: "Revisar equipo de demostración", project: "Proyecto de demostración", assignee: "tecnico.demo@example.com", dueDate: today, priority: "Alta", status: "Pendiente" }],
+    expenses: [{ id: "preview-expense-1", description: "Gasto de demostración", category: "Materiales", amount: 35, date: today, status: "Pendiente" }],
+    equipment: [{ id: "preview-equipment-1", name: "Equipo de demostración", serial: "DEMO-001", location: "Quito", assignedTo: "tecnico.demo@example.com", status: "En mantenimiento" }],
+    products: [],
+  };
+}
+
+function renderDashboardRolePreview() {
+  const previewRole = dashboardPreviewRole;
+  const actualAccessRequestsPanel = renderAccessRequestsPanel();
+  const originalRole = currentRole;
+  const originalData = data;
+  const originalUser = currentUser;
+  const originalAccessRequests = accessRequests;
+  const originalAccessRequestsLoading = accessRequestsLoading;
+  const originalAccessRequestsError = accessRequestsError;
+  const originalClientRewards = clientRewards;
+  const originalClientRewardsLoading = clientRewardsLoading;
+  const originalClientRewardsError = clientRewardsError;
+  let preview;
+  try {
+    currentRole = previewRole;
+    data = createDashboardPreviewData();
+    currentUser = currentUser ? { ...currentUser, displayName: "Cliente de demostración" } : null;
+    accessRequests = [{ name: "Usuario de demostración", email: "solicitud.demo@example.com", requestedAt: ecuadorToday() }];
+    accessRequestsLoading = false;
+    accessRequestsError = "";
+    clientRewards = {
+      consentRequired: false,
+      rewards: {
+        availablePoints: 32,
+        totalEarned: 47,
+        pendingPoints: 0,
+        history: [{ type: "ACUMULACION", date: ecuadorToday(), points: 15, detail: "Servicio de demostración", status: "APROBADO" }],
+      },
+    };
+    clientRewardsLoading = false;
+    clientRewardsError = "";
+    preview = renderDashboard("", true);
+  } finally {
+    currentRole = originalRole;
+    data = originalData;
+    currentUser = originalUser;
+    accessRequests = originalAccessRequests;
+    accessRequestsLoading = originalAccessRequestsLoading;
+    accessRequestsError = originalAccessRequestsError;
+    clientRewards = originalClientRewards;
+    clientRewardsLoading = originalClientRewardsLoading;
+    clientRewardsError = originalClientRewardsError;
+  }
+
+  const roles = [
+    { key: "admin", label: "Administrador" },
+    { key: "usuario", label: "Cliente" },
+    { key: "tecnico", label: "Técnico" },
+  ];
+  const roleLabel = ROLE_LABELS[previewRole];
+  return `
+    <section class="dashboard-preview-real-requests" aria-label="Solicitudes reales de acceso">
+      <p class="eyebrow">SOLICITUDES REALES · SUPERADMINISTRACIÓN</p>
+      ${actualAccessRequestsPanel}
+    </section>
+    <section class="dashboard-role-preview" aria-label="Vista previa del panel ${escapeHtml(roleLabel)}">
+      <div class="dashboard-role-preview-heading">
+        <div><p class="eyebrow">CONTROL DE CALIDAD · VISTA PREVIA</p><h2>Panel de ${escapeHtml(roleLabel)}</h2></div>
+        <button class="button button-quiet" data-action="exit-dashboard-preview" type="button">Volver a mi panel</button>
+      </div>
+      <div class="dashboard-role-preview-notice" role="status">Solo lectura · Datos de demostración · No consulta ni modifica información real.</div>
+      <div class="dashboard-preview-actions" role="group" aria-label="Seleccionar panel para previsualizar">
+        ${roles.map((role) => `<button class="button button-quiet" data-action="preview-dashboard-role" data-role="${role.key}" type="button" aria-pressed="${role.key === previewRole}">${role.label}</button>`).join("")}
+      </div>
+      <div class="dashboard-role-preview-content" inert>${preview}</div>
+    </section>`;
 }
 
 function renderClientRewardsPanel() {
@@ -2915,7 +3023,7 @@ function renderProductReview() {
           const duplicateNote = conflict
             ? `Se detectaron precios distintos (${conflict.prices.map((price) => currency(price)).join(" y ")}). Comprueba las fichas antes de aprobar.`
             : existing
-              ? `El código ya existe en ALMA con costo ${currency(existing.distributorPrice)}; no se agregará un duplicado.`
+              ? `El código ya existe en NUKLEO360 con costo ${currency(existing.distributorPrice)}; no se agregará un duplicado.`
               : "";
           return `
             <article class="product-review-card" data-review-card data-review-id="${escapeHtml(product.id)}">
@@ -3037,7 +3145,7 @@ async function loadLocalProductCatalog(force = false) {
     const result = await response.json();
     if (!response.ok) {
       const message = response.status === 404
-        ? "El servidor local está desactualizado. Reinicia ALMA con python3 server.py y vuelve a cargar."
+        ? "El servidor local está desactualizado. Reinicia NUKLEO360 con python3 server.py y vuelve a cargar."
         : result.error || `El servidor local respondió ${response.status}.`;
       throw new Error(message);
     }
@@ -3201,7 +3309,7 @@ function renderDocuments() {
   if (companyCatalogError) {
     return `
       <div class="page-heading"><div><p class="eyebrow">ARCHIVO LOCAL</p><h1>Documentos</h1><p>El catálogo lee los nombres y tamaños de los archivos originales, sin copiarlos ni modificarlos.</p></div></div>
-      <section class="error-screen"><h2>No se pudo leer la carpeta IPE3</h2><p>${escapeHtml(companyCatalogError)}</p><p>Inicia la aplicación con <code>python3 server.py</code> desde la carpeta ALMA AI.</p></section>`;
+      <section class="error-screen"><h2>No se pudo leer la carpeta IPE3</h2><p>${escapeHtml(companyCatalogError)}</p><p>Inicia NUKLEO360 con <code>python3 server.py</code> desde su carpeta de instalación.</p></section>`;
   }
   if (!companyCatalog) {
     return `<div class="page-heading"><div><p class="eyebrow">ARCHIVO LOCAL</p><h1>Documentos</h1><p>Conectando con la carpeta de la empresa...</p></div></div>`;
@@ -3308,7 +3416,7 @@ function applyRoleTheme() {
     admin: "administrator",
     tecnico: "technician",
     usuario: "client",
-  }[currentRole];
+  }[dashboardPreviewRole || currentRole];
   if (theme) document.body.dataset.roleTheme = theme;
   else delete document.body.dataset.roleTheme;
   document.querySelector('meta[name="theme-color"]').content = theme === "client" ? "#f3f5f7" : "#081015";
@@ -3521,7 +3629,7 @@ function importBackup(file) {
         requiredKeys.some((key) => !Array.isArray(backup.data[key])) ||
         (backup.data.products != null && !Array.isArray(backup.data.products))
       ) {
-        throw new Error("El archivo no tiene el formato de respaldo de ALMA AI.");
+        throw new Error("El archivo no tiene el formato de respaldo de NUKLEO360.");
       }
       if (!window.confirm("Se combinarán los registros del archivo por ID en el espacio compartido. ¿Deseas continuar?")) return;
       const records = Object.fromEntries(keys.map((key) => [key, backup.data[key] || []]));
@@ -3544,6 +3652,8 @@ function importBackup(file) {
 
 document.querySelectorAll(".nav-item").forEach((button) => button.addEventListener("click", () => {
   if (!canAccessView(button.dataset.view)) return;
+  dashboardPreviewRole = "";
+  applyRoleTheme();
   activeView = button.dataset.view;
   render();
   if (activeView === "quote-builder") void loadQuoteBankSettings();
@@ -3556,6 +3666,20 @@ document.querySelectorAll(".nav-item").forEach((button) => button.addEventListen
 content.addEventListener("click", (event) => {
   const target = event.target.closest("[data-view], [data-action]");
   if (!target) return;
+  if (target.dataset.action === "preview-dashboard-role" && currentRole === "superadmin" && activeView === "dashboard") {
+    if (!["admin", "usuario", "tecnico"].includes(target.dataset.role)) return;
+    dashboardPreviewRole = target.dataset.role;
+    applyRoleTheme();
+    render();
+    return;
+  }
+  if (target.dataset.action === "exit-dashboard-preview" && currentRole === "superadmin") {
+    dashboardPreviewRole = "";
+    applyRoleTheme();
+    render();
+    return;
+  }
+  if (dashboardPreviewRole && !target.closest(".dashboard-preview-real-requests")) return;
   if (target.dataset.view) {
     if (!canAccessView(target.dataset.view)) {
       notify("Esta sección no está disponible para tu perfil.", true);
@@ -3996,7 +4120,7 @@ if (isInstalled) {
 window.addEventListener("beforeinstallprompt", (event) => {
   event.preventDefault();
   deferredInstallPrompt = event;
-  installButton.textContent = "Instalar ALMA AI";
+  installButton.textContent = "Instalar NUKLEO360";
   installStatus.textContent = "Instálala para abrirla desde la pantalla de inicio, como una aplicación.";
 });
 
@@ -4010,7 +4134,7 @@ installButton.addEventListener("click", async () => {
   const { outcome } = await deferredInstallPrompt.userChoice;
   deferredInstallPrompt = null;
   installStatus.textContent = outcome === "accepted"
-    ? "ALMA AI se está instalando en tu dispositivo."
+    ? "NUKLEO360 se está instalando en tu dispositivo."
     : "Puedes instalarla cuando quieras desde el menú del navegador.";
 });
 
