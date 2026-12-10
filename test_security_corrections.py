@@ -205,8 +205,8 @@ class SecurityCorrectionsTests(unittest.TestCase):
         self.assertIn('content="NUKLEO360"', index)
         self.assertIn("Bienvenido a NUKLEO360", index)
         self.assertIn('"short_name": "NUKLEO360"', manifest)
-        self.assertIn("./assets/alma-192.png?v=2", manifest)
-        self.assertIn("./assets/alma-512.png?v=2", manifest)
+        self.assertIn("./assets/alma-192.png?v=5", manifest)
+        self.assertIn("./assets/alma-512.png?v=5", manifest)
         self.assertIn("Previsualizar paneles", (ROOT / "app.js").read_text(encoding="utf-8"))
         self.assertNotIn("ALMA AI", index)
 
