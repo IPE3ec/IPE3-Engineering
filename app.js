@@ -291,6 +291,11 @@ let notificationSessionUid = "";
 let notificationRequestSequence = 0;
 let notificationLoading = false;
 let notificationError = "";
+let notificationInitialLoadComplete = false;
+let notificationRefreshQueued = false;
+let notificationSoundEnabled = false;
+let notificationAudioContext = null;
+let pushRegistrationError = "";
 let firebaseModules = null;
 let legacyMigrationPrompted = false;
 let accessRequests = [];
@@ -315,6 +320,72 @@ function notify(message, isError = false) {
   toast.classList.toggle("is-error", isError);
   toast.classList.add("is-visible");
   toastTimer = window.setTimeout(() => toast.classList.remove("is-visible"), 3200);
+}
+
+function readNotificationSoundPreference() {
+  try {
+    return window.localStorage.getItem("alma-notification-sound") === "enabled";
+  } catch (error) {
+    console.error("ALMA AI: no se pudo leer la preferencia de sonido.", error);
+    return false;
+  }
+}
+
+function saveNotificationSoundPreference(enabled) {
+  try {
+    window.localStorage.setItem("alma-notification-sound", enabled ? "enabled" : "disabled");
+  } catch (error) {
+    console.error("ALMA AI: no se pudo guardar la preferencia de sonido.", error);
+  }
+}
+
+function getNotificationAudioContext() {
+  if (notificationAudioContext) return notificationAudioContext;
+  const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextConstructor) return null;
+  notificationAudioContext = new AudioContextConstructor();
+  return notificationAudioContext;
+}
+
+function playNotificationSound() {
+  if (!notificationSoundEnabled || notificationAudioContext?.state !== "running") return;
+  const context = notificationAudioContext;
+  const oscillator = context.createOscillator();
+  const gain = context.createGain();
+  const start = context.currentTime;
+  oscillator.type = "sine";
+  oscillator.frequency.setValueAtTime(880, start);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(0.16, start + 0.025);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.32);
+  oscillator.connect(gain);
+  gain.connect(context.destination);
+  oscillator.start(start);
+  oscillator.stop(start + 0.34);
+}
+
+async function toggleNotificationSound() {
+  if (notificationSoundEnabled) {
+    notificationSoundEnabled = false;
+    saveNotificationSoundPreference(false);
+    renderNotificationCenter();
+    return;
+  }
+  const context = getNotificationAudioContext();
+  if (!context) throw new Error("Este navegador no permite reproducir el aviso sonoro.");
+  await context.resume();
+  if (context.state !== "running") throw new Error("El navegador no habilitó el sonido. Revisa el modo silencioso del teléfono.");
+  notificationSoundEnabled = true;
+  saveNotificationSoundPreference(true);
+  playNotificationSound();
+  renderNotificationCenter();
+}
+
+function unlockSavedNotificationSound() {
+  if (!notificationSoundEnabled) return;
+  const context = getNotificationAudioContext();
+  if (!context || context.state === "running") return;
+  context.resume().catch((error) => console.error("ALMA AI: no se pudo habilitar el audio tras la interacción.", error));
 }
 
 function setAuthStatus(message, isError = false) {
@@ -586,16 +657,30 @@ async function requestClientRewardRedemption() {
 function renderNotificationCenter() {
   const badge = document.querySelector("#notification-count");
   const trigger = document.querySelector("#notification-button");
+  const pendingCount = document.querySelector("#notification-pending-count");
   const markAllButton = document.querySelector("#mark-all-notifications");
   const list = document.querySelector("#notification-list");
+  const soundButton = document.querySelector("#toggle-notification-sound");
+  const soundStatus = document.querySelector("#notification-sound-status");
   if (!badge || !trigger || !markAllButton || !list) return;
 
   badge.hidden = notificationUnreadCount < 1;
   badge.textContent = notificationUnreadCount > 99 ? "99+" : String(notificationUnreadCount);
+  if (pendingCount) pendingCount.textContent = notificationUnreadCount ? `${notificationUnreadCount} sin leer` : "";
   trigger.setAttribute("aria-label", notificationUnreadCount
     ? `Notificaciones, ${notificationUnreadCount} sin leer`
     : "Notificaciones");
   markAllButton.disabled = notificationUnreadCount === 0 || notificationLoading;
+  if (soundButton) {
+    soundButton.hidden = !currentUser;
+    soundButton.textContent = notificationSoundEnabled ? "Desactivar sonido" : "Activar sonido";
+    soundButton.setAttribute("aria-pressed", String(notificationSoundEnabled));
+  }
+  if (soundStatus) {
+    soundStatus.textContent = notificationSoundEnabled
+      ? "Sonido activado para la PWA abierta. Con la app en segundo plano, el sonido depende de los ajustes del teléfono."
+      : "Activa el sonido una vez en este dispositivo. El sonido push en segundo plano depende del volumen y los ajustes del teléfono.";
+  }
   renderPushNotificationControls();
 
   const errorHtml = notificationError
@@ -649,18 +734,24 @@ function renderPushNotificationControls() {
   }
 
   button.hidden = false;
-  button.textContent = Notification.permission === "granted" ? "Activar avisos del sistema" : "Permitir avisos del sistema";
-  status.textContent = "Recibe avisos de ALMA incluso cuando la aplicación no esté abierta.";
+  button.textContent = Notification.permission === "granted" ? "Activar notificaciones push" : "Permitir notificaciones push";
+  status.textContent = pushRegistrationError ||
+    "Actívalas en cada dispositivo para recibir avisos cuando ALMA esté en segundo plano.";
+}
+
+function showNotificationOverlay() {
+  notificationOverlay.hidden = false;
+  document.querySelector("#notification-button").setAttribute("aria-expanded", "true");
+  document.querySelector("#close-notifications").focus({ preventScroll: true });
 }
 
 async function activateAlmaPushNotifications() {
   const button = document.querySelector("#enable-push-notifications");
-  if (!firebaseMessaging || !firebaseMessagingSdk || !firebaseFunctionsSdk || !firebaseFunctions) {
-    throw new Error(firebaseCloudFeatureError || "Firebase Messaging o Functions no está disponible. Revisa la configuración y el despliegue.");
-  }
-
   button.disabled = true;
   try {
+    if (!firebaseMessaging || !firebaseMessagingSdk || !firebaseFunctionsSdk || !firebaseFunctions) {
+      throw new Error(firebaseCloudFeatureError || "Firebase Messaging o Functions no está disponible. Revisa la configuración y el despliegue.");
+    }
     const permission = await Notification.requestPermission();
     if (permission !== "granted") {
       renderPushNotificationControls();
@@ -668,20 +759,43 @@ async function activateAlmaPushNotifications() {
       return;
     }
 
-    const serviceWorkerRegistration = await navigator.serviceWorker.ready;
-    const token = await firebaseMessagingSdk.getToken(firebaseMessaging, {
-      vapidKey: window.ALMA_CONFIG.firebase.vapidKey,
-      serviceWorkerRegistration
-    });
-    if (!token) throw new Error("Firebase no devolvió un token para este dispositivo.");
-
-    const registerToken = firebaseFunctionsSdk.httpsCallable(firebaseFunctions, "registerAlmaPushToken");
-    await registerToken({ token, idToken: await currentUser.getIdToken() });
-    pushActivatedForCurrentPage = true;
-    renderPushNotificationControls();
+    await registerAlmaPushToken();
     notify("Avisos del sistema activados en este dispositivo.");
+  } catch (error) {
+    pushRegistrationError = error.message || "No se pudieron activar las notificaciones push.";
+    renderPushNotificationControls();
+    throw error;
   } finally {
     button.disabled = false;
+  }
+}
+
+async function registerAlmaPushToken() {
+  if (!currentUser || !firebaseMessaging || !firebaseMessagingSdk || !firebaseFunctionsSdk || !firebaseFunctions) {
+    throw new Error(firebaseCloudFeatureError || "Firebase Messaging o Functions no está disponible. Revisa la configuración y el despliegue.");
+  }
+  const serviceWorkerRegistration = await navigator.serviceWorker.ready;
+  const token = await firebaseMessagingSdk.getToken(firebaseMessaging, {
+    vapidKey: window.ALMA_CONFIG.firebase.vapidKey,
+    serviceWorkerRegistration
+  });
+  if (!token) throw new Error("Firebase no devolvió un token para este dispositivo.");
+  const registerToken = firebaseFunctionsSdk.httpsCallable(firebaseFunctions, "registerAlmaPushToken");
+  await registerToken({ token, idToken: await currentUser.getIdToken() });
+  pushActivatedForCurrentPage = true;
+  pushRegistrationError = "";
+  renderPushNotificationControls();
+}
+
+async function registerPushAfterLogin() {
+  if (!currentUser || typeof Notification === "undefined" || Notification.permission !== "granted" ||
+      pushActivatedForCurrentPage || !firebaseMessaging) return;
+  try {
+    await registerAlmaPushToken();
+  } catch (error) {
+    pushRegistrationError = error.message || "No se pudo registrar este dispositivo para avisos push.";
+    renderPushNotificationControls();
+    console.error("ALMA AI: no se pudo registrar el dispositivo para avisos push.", error);
   }
 }
 
@@ -711,7 +825,11 @@ async function signOutCurrentUser() {
 }
 
 async function loadNotifications(showError = false) {
-  if (!currentUser || !notificationSessionUid || notificationLoading) return;
+  if (!currentUser || !notificationSessionUid) return;
+  if (notificationLoading) {
+    notificationRefreshQueued = true;
+    return;
+  }
   const uid = currentUser.uid;
   const sequence = ++notificationRequestSequence;
   notificationLoading = true;
@@ -723,8 +841,17 @@ async function loadNotifications(showError = false) {
     if (!Array.isArray(result.notifications) || !Number.isFinite(Number(result.unreadCount))) {
       throw new Error("Apps Script devolvió una lista de notificaciones con formato no válido.");
     }
+    const previousIds = new Set(notifications.map((item) => item.id));
+    const firstLoad = !notificationInitialLoadComplete;
     notifications = result.notifications;
     notificationUnreadCount = Number(result.unreadCount);
+    notificationInitialLoadComplete = true;
+    const hasNewUnread = notifications.some((item) => !item.read && !previousIds.has(item.id));
+    if ((firstLoad && notificationUnreadCount > 0) || hasNewUnread) {
+      showNotificationOverlay();
+      playNotificationSound();
+      if ("vibrate" in navigator) navigator.vibrate([180, 90, 180]);
+    }
   } catch (error) {
     if (sequence !== notificationRequestSequence || currentUser?.uid !== uid || notificationSessionUid !== uid) return;
     notificationError = error.message || "No se pudieron cargar las notificaciones.";
@@ -733,6 +860,10 @@ async function loadNotifications(showError = false) {
     if (sequence === notificationRequestSequence) {
       notificationLoading = false;
       renderNotificationCenter();
+      if (notificationRefreshQueued) {
+        notificationRefreshQueued = false;
+        void loadNotifications(showError);
+      }
     }
   }
 }
@@ -743,6 +874,8 @@ function stopNotificationPolling() {
   notificationSessionUid = "";
   notificationRequestSequence += 1;
   notificationLoading = false;
+  notificationInitialLoadComplete = false;
+  notificationRefreshQueued = false;
   notificationError = "";
   notifications = [];
   notificationUnreadCount = 0;
@@ -977,6 +1110,7 @@ async function handleAuthenticatedUser(user) {
   if (currentUser?.uid !== user?.uid) {
     stopNotificationPolling();
     pushActivatedForCurrentPage = false;
+    pushRegistrationError = "";
     accessRequestsRequestSequence += 1;
     accessRequests = [];
     accessRequestsLoading = false;
@@ -1067,6 +1201,7 @@ async function handleAuthenticatedUser(user) {
     if (activeView === "calendar") void loadCalendarEvents();
     if (requestedView) history.replaceState(null, "", location.pathname);
     startNotificationPolling();
+    void registerPushAfterLogin();
     if (["superadmin", "admin"].includes(currentRole)) void loadAccessRequests();
     if (["superadmin", "admin"].includes(currentRole)) {
       void loadLocalProductCatalog();
@@ -1128,11 +1263,8 @@ async function initializeFirebaseAuth() {
         firebaseMessagingSupported = await firebaseMessagingSdk.isSupported();
         if (firebaseMessagingSupported) {
           firebaseMessaging = firebaseMessagingSdk.getMessaging(app);
-          firebaseMessagingSdk.onMessage(firebaseMessaging, (payload) => {
-            const title = payload.notification?.title || "Notificación de ALMA";
-            const body = payload.notification?.body || "Tienes una actualización.";
-            notify(`${title}: ${body}`);
-            void loadNotifications();
+          firebaseMessagingSdk.onMessage(firebaseMessaging, () => {
+            void loadNotifications(true);
           });
         }
       } catch (error) {
@@ -3659,16 +3791,19 @@ document.querySelector("#toggle-password").addEventListener("click", (event) => 
 });
 document.querySelector("#profile-button").addEventListener("click", openProfileDialog);
 document.querySelector("#notification-button").addEventListener("click", () => {
-  notificationOverlay.hidden = false;
-  document.querySelector("#notification-button").setAttribute("aria-expanded", "true");
+  showNotificationOverlay();
   void loadNotifications(true);
 });
 document.querySelector("#enable-push-notifications").addEventListener("click", () => {
   activateAlmaPushNotifications().catch((error) => notify(`No se pudieron activar los avisos push: ${error.message}`, true));
 });
+document.querySelector("#toggle-notification-sound").addEventListener("click", () => {
+  toggleNotificationSound().catch((error) => notify(`No se pudo activar el sonido: ${error.message}`, true));
+});
 document.querySelector("#close-notifications").addEventListener("click", () => {
   notificationOverlay.hidden = true;
   document.querySelector("#notification-button").setAttribute("aria-expanded", "false");
+  document.querySelector("#notification-button").focus({ preventScroll: true });
 });
 document.querySelector("#mark-all-notifications").addEventListener("click", markAllNotificationsRead);
 document.querySelector("#notification-list").addEventListener("click", (event) => {
@@ -3679,6 +3814,7 @@ notificationOverlay.addEventListener("click", (event) => {
   if (event.target === notificationOverlay) {
     notificationOverlay.hidden = true;
     document.querySelector("#notification-button").setAttribute("aria-expanded", "false");
+    document.querySelector("#notification-button").focus({ preventScroll: true });
   }
 });
 document.querySelector("#profile-form").addEventListener("submit", saveProfile);
@@ -3814,6 +3950,7 @@ document.addEventListener("keydown", (event) => {
   else if (!notificationOverlay.hidden) {
     notificationOverlay.hidden = true;
     document.querySelector("#notification-button").setAttribute("aria-expanded", "false");
+    document.querySelector("#notification-button").focus({ preventScroll: true });
   }
   else if (!document.querySelector("#profile-overlay").hidden) closeProfileDialog();
   else if (!document.querySelector("#calendar-event-overlay").hidden) closeCalendarEventDialog();
@@ -3823,6 +3960,9 @@ document.querySelector("#menu-button").addEventListener("click", (event) => {
   event.currentTarget.setAttribute("aria-expanded", String(isOpen));
 });
 
+notificationSoundEnabled = readNotificationSoundPreference();
+document.addEventListener("pointerdown", unlockSavedNotificationSound);
+document.addEventListener("keydown", unlockSavedNotificationSound);
 initializeFirebaseAuth();
 
 let deferredInstallPrompt = null;

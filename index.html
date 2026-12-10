@@ -14,7 +14,7 @@
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./assets/alma-icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="./assets/alma-192.png">
-    <link rel="stylesheet" href="./styles.css?v=43">
+    <link rel="stylesheet" href="./styles.css?v=44">
   </head>
   <body>
     <main class="auth-gate" id="auth-gate">
@@ -182,14 +182,18 @@
     <div class="overlay" id="notification-overlay" hidden>
       <section class="modal notification-modal" role="dialog" aria-modal="true" aria-labelledby="notification-title">
         <div class="modal-heading">
-          <div><p class="eyebrow">IPE3 · ALMA AI</p><h2 id="notification-title">Notificaciones</h2></div>
+          <div><p class="eyebrow">IPE3 · ALMA AI</p><h2 id="notification-title">Notificaciones <span id="notification-pending-count" class="notification-pending-count"></span></h2></div>
           <div class="notification-heading-actions">
-            <button class="button button-quiet push-enable-button" id="enable-push-notifications" type="button" hidden>Activar avisos del sistema</button>
             <button class="text-button" id="mark-all-notifications" type="button" disabled>Marcar todas leídas</button>
             <button class="icon-button" id="close-notifications" type="button" aria-label="Cerrar">×</button>
           </div>
         </div>
+        <div class="notification-control-actions">
+          <button class="button button-quiet push-enable-button" id="enable-push-notifications" type="button" hidden>Permitir notificaciones push</button>
+          <button class="button button-quiet push-enable-button" id="toggle-notification-sound" type="button" aria-pressed="false" hidden>Activar sonido</button>
+        </div>
         <p class="notification-push-status" id="push-notification-status" role="status" aria-live="polite"></p>
+        <p class="notification-sound-status" id="notification-sound-status" role="status" aria-live="polite"></p>
         <div class="notifications-list" id="notification-list" aria-live="polite"></div>
       </section>
     </div>
@@ -248,6 +252,6 @@
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <div id="quote-print-root" hidden aria-hidden="true"></div>
     <script src="./config.js?v=37"></script>
-    <script src="./app.js?v=45" defer></script>
+    <script src="./app.js?v=46" defer></script>
   </body>
 </html>

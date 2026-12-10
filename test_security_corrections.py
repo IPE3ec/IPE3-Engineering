@@ -90,6 +90,20 @@ class SecurityCorrectionsTests(unittest.TestCase):
         self.assertIn('accessRequestsLoading ? "…" : accessRequests.length', app)
         self.assertIn("requestSequence === accessRequestsRequestSequence && currentUser?.uid === userUid", app)
 
+    def test_client_primary_button_gradient_meets_wcag_aa_contrast(self):
+        styles = (ROOT / "styles.css").read_text(encoding="utf-8")
+        theme = styles.split('body[data-role-theme="client"] {', 1)[1].split("}", 1)[0]
+
+        def luminance(color):
+            channels = [int(color[index:index + 2], 16) / 255 for index in (1, 3, 5)]
+            linear = [value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4 for value in channels]
+            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+        for variable in ("--accent-start", "--accent-end"):
+            color = theme.split(f"{variable}: ", 1)[1].split(";", 1)[0]
+            ratio = 1.05 / (luminance(color) + 0.05)
+            self.assertGreaterEqual(ratio, 4.5, f"White button text on {color} must meet WCAG AA contrast.")
+
     def test_access_decisions_send_email_and_report_delivery_failures(self):
         app = (ROOT / "app.js").read_text(encoding="utf-8")
         for path in (
@@ -107,6 +121,7 @@ class SecurityCorrectionsTests(unittest.TestCase):
     def test_role_notifications_are_private_and_use_authorized_assignees(self):
         app = (ROOT / "app.js").read_text(encoding="utf-8")
         index = (ROOT / "index.html").read_text(encoding="utf-8")
+        worker = (ROOT / "service-worker.js").read_text(encoding="utf-8")
         self.assertIn('id="notification-button"', index)
         self.assertIn('managementRequest("listNotifications")', app)
         self.assertIn('managementRequest("markNotificationsRead"', app)
@@ -128,6 +143,13 @@ class SecurityCorrectionsTests(unittest.TestCase):
         code = (ROOT / "google-apps-script" / "Code.gs").read_text(encoding="utf-8")
         self.assertIn("Nueva solicitud de cotización", code)
         self.assertIn("notifyAlmaAdminOperation_", code)
+        self.assertIn("notificationInitialLoadComplete", app)
+        self.assertIn("(firstLoad && notificationUnreadCount > 0) || hasNewUnread", app)
+        self.assertIn("void registerPushAfterLogin()", app)
+        self.assertIn('id="toggle-notification-sound"', index)
+        self.assertIn('id="notification-pending-count"', index)
+        self.assertIn("vibrate: [180, 90, 180]", worker)
+        self.assertIn("silent: false", worker)
 
     def test_password_recovery_uses_individual_firebase_reset_links(self):
         app = (ROOT / "app.js").read_text(encoding="utf-8")

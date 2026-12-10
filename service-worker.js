@@ -1,11 +1,11 @@
-const CACHE_NAME = "ipe3-alma-shell-v50";
+const CACHE_NAME = "ipe3-alma-shell-v51";
 const LEGACY_CACHE_NAME = "ipe3-v3.0.0";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./login.html",
-  "./styles.css?v=43",
-  "./app.js?v=45",
+  "./styles.css?v=44",
+  "./app.js?v=46",
   "./config.js?v=37",
   "./manifest.webmanifest",
   "./assets/alma-icon.svg",
@@ -68,6 +68,9 @@ self.addEventListener("push", (event) => {
         body,
         icon: "./assets/alma-192.png",
         badge: "./assets/alma-192.png",
+        silent: false,
+        vibrate: [180, 90, 180],
+        requireInteraction: true,
         data: { url },
       });
     } catch (error) {
