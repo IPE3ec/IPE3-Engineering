@@ -1,4 +1,4 @@
-const SPREADSHEET_NAME = "IPE3 - Cotizaciones";
+const QUOTE_SPREADSHEET_NAME = "IPE3 - Cotizaciones";
 const DRIVE_FOLDER_NAME = "IPE3_Cotizaciones";
 const REWARDS_MEMBERS_SHEET = "Miembros";
 const REWARDS_LEDGER_SHEET = "Movimientos";
@@ -954,8 +954,8 @@ function getQuoteSheet_() {
   if (spreadsheetId) {
     spreadsheet = SpreadsheetApp.openById(spreadsheetId);
   } else {
-    const files = DriveApp.getFilesByName(SPREADSHEET_NAME);
-    spreadsheet = files.hasNext() ? SpreadsheetApp.open(files.next()) : SpreadsheetApp.create(SPREADSHEET_NAME);
+    const files = DriveApp.getFilesByName(QUOTE_SPREADSHEET_NAME);
+    spreadsheet = files.hasNext() ? SpreadsheetApp.open(files.next()) : SpreadsheetApp.create(QUOTE_SPREADSHEET_NAME);
     properties.setProperty("SPREADSHEET_ID", spreadsheet.getId());
   }
 
