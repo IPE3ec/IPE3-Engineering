@@ -1,5 +1,5 @@
 window.ALMA_CONFIG = {
-  apiUrl: "https://script.google.com/macros/s/AKfycbxkWWYFyPdbl7iUVlsfem8CQQ1_vSDXZBiFwiRIzTp7ghm3drE-QSIU6cWLqztQDohpeA/exec",
+  apiUrl: "https://script.google.com/macros/s/AKfycbyeDJBHxUfv_pgC-wZ5OZBDHIdInOcJWBJk8drXYI79WSktYqjhZqyvcX5dp0IMCQ2MsA/exec",
   firebase: {
     apiKey: "AIzaSyAjIdo0cGKSSCmvtofByGwEB7eyXgLd5BE",
     authDomain: "ipe3-engineering.firebaseapp.com",
