@@ -1,5 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#081015"/>
-  <path d="M126 365V147h47l163 137V147h50v218h-46L176 227v138h-50Z" fill="#00d2ff"/>
-  <circle cx="390" cy="374" r="20" fill="#00d2ff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 768 768">
+  <title>NUKLEO360</title>
+  <defs>
+    <linearGradient id="orbit" x1="86" y1="675" x2="683" y2="93" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#00D9DC"/>
+      <stop offset=".35" stop-color="#0868EF"/>
+      <stop offset=".61" stop-color="#0876F1"/>
+      <stop offset=".83" stop-color="#FF7900"/>
+      <stop offset="1" stop-color="#FF5420"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="207" y1="176" x2="585" y2="595" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#00D9DC"/>
+      <stop offset=".38" stop-color="#00BDEB"/>
+      <stop offset=".68" stop-color="#087FEF"/>
+      <stop offset="1" stop-color="#075FF4"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="matrix(0 108 -108 0 384 384)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF4A30" stop-opacity=".5"/>
+      <stop offset=".55" stop-color="#FF4A30" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#FF4A30" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="core" cx="0" cy="0" r="1" gradientTransform="matrix(58 58 -58 58 362 360)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF8A00"/>
+      <stop offset="1" stop-color="#FF4B30"/>
+    </radialGradient>
+  </defs>
+  <rect width="768" height="768" fill="#081015"/>
+  <ellipse cx="384" cy="384" rx="355" ry="220" transform="rotate(-45 384 384)" fill="none" stroke="url(#orbit)" stroke-linecap="round" stroke-width="40"/>
+  <circle cx="384" cy="384" r="108" fill="url(#glow)"/>
+  <path d="M212 545V218c0-47 50-66 83-34l205 185V224c0-24 19-43 43-43h2c24 0 43 19 43 43v317c0 31-34 51-62 33L273 382v163" fill="none" stroke="url(#mark)" stroke-linecap="round" stroke-linejoin="round" stroke-width="46"/>
+  <circle cx="384" cy="384" r="48" fill="url(#core)"/>
 </svg>
